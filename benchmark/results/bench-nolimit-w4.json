@@ -1,0 +1,21 @@
+{
+  "scenario": "ingest",
+  "tenant": "bench-1796749330198",
+  "startedAt": "2026-12-08T17:02:10.982Z",
+  "args": {
+    "n": "5000",
+    "c": "16"
+  },
+  "wallSeconds": 12.72,
+  "requestsPerSecond": 393.1,
+  "httpStatus": {
+    "202": 5000
+  },
+  "requestLatencyMs": {
+    "count": 5000,
+    "p50": 36.4,
+    "p95": 77.5,
+    "p99": 108.1,
+    "max": 184.6
+  }
+}

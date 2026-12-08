@@ -1,0 +1,22 @@
+{
+  "scenario": "batch",
+  "tenant": "bench-1796749410724",
+  "startedAt": "2026-12-08T17:03:31.150Z",
+  "args": {
+    "batches": "50",
+    "size": "100",
+    "c": "4"
+  },
+  "wallSeconds": 1.72,
+  "requestsPerSecond": 29.1,
+  "httpStatus": {
+    "202": 50
+  },
+  "requestLatencyMs": {
+    "count": 50,
+    "p50": 129.6,
+    "p95": 212.6,
+    "p99": 261.3,
+    "max": 261.3
+  }
+}

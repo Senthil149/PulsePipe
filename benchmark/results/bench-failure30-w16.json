@@ -1,0 +1,22 @@
+{
+  "scenario": "failure",
+  "tenant": "bench-1796749430280",
+  "startedAt": "2026-12-08T17:03:50.735Z",
+  "args": {
+    "n": "1000",
+    "c": "8",
+    "rate": "30"
+  },
+  "wallSeconds": 3.6,
+  "requestsPerSecond": 278.1,
+  "httpStatus": {
+    "202": 1000
+  },
+  "requestLatencyMs": {
+    "count": 1000,
+    "p50": 26.4,
+    "p95": 52.2,
+    "p99": 65.9,
+    "max": 93.9
+  }
+}

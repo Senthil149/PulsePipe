@@ -1,0 +1,51 @@
+# PulsePipe: PostgreSQL + backend + console.
+# Usage: cp .env.example .env, replace every placeholder, then: docker compose up --build
+name: pulsepipe
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pulsepipe
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d pulsepipe"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PULSEPIPE_DB_URL: jdbc:postgresql://postgres:5432/pulsepipe
+      PULSEPIPE_DB_USERNAME: ${POSTGRES_USER}
+      PULSEPIPE_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      PULSEPIPE_JWT_SECRET: ${PULSEPIPE_JWT_SECRET:?set PULSEPIPE_JWT_SECRET in .env}
+      PULSEPIPE_ADMIN_PASSWORD: ${PULSEPIPE_ADMIN_PASSWORD:?set PULSEPIPE_ADMIN_PASSWORD in .env}
+      PULSEPIPE_OPERATOR_PASSWORD: ${PULSEPIPE_OPERATOR_PASSWORD:-}
+      PULSEPIPE_VIEWER_PASSWORD: ${PULSEPIPE_VIEWER_PASSWORD:-}
+      PULSEPIPE_CORS_ORIGINS: ${PULSEPIPE_CORS_ORIGINS:-http://localhost:3000}
+      PULSEPIPE_WORKER_COUNT: ${PULSEPIPE_WORKER_COUNT:-4}
+      PULSEPIPE_SIMULATOR_ENABLED: ${PULSEPIPE_SIMULATOR_ENABLED:-true}
+    # Not published by default: the console proxies /api. Uncomment to call the API directly.
+    # ports: ["8080:8080"]
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${PULSEPIPE_HTTP_PORT:-3000}:8080"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

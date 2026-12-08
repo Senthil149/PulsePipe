@@ -29,6 +29,9 @@ spring:
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  # Behind the bundled nginx: honour X-Forwarded-For only from private-network proxies (Tomcat RemoteIpValve defaults),
+  # so per-client limits (login rate limit) key on the real client address.
+  forward-headers-strategy: native
   error:
     include-stacktrace: never
     include-message: never

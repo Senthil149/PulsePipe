@@ -1,0 +1,25 @@
+-- status of this run's events
+  status   | count 
+-----------+-------
+ PROCESSED |  3278
+
+-- processing: drain window and throughput (first ingest -> last delivery)
+ processed | drain_seconds | processed_per_second 
+-----------+---------------+----------------------
+      3278 |         27.58 |                118.9
+
+-- end-to-end latency of processed events, ms (created -> processed, includes queueing and retry waits)
+ p50  |  p95  |  p99  |  max  
+------+-------+-------+-------
+ 9632 | 15486 | 15927 | 16178
+
+-- attempts
+ attempt_type | outcome | count | avg_ms 
+--------------+---------+-------+--------
+ INITIAL      | SUCCESS |  3278 |     26
+
+-- attempts per event
+ attempt_count | count 
+---------------+-------
+             1 |  3278
+

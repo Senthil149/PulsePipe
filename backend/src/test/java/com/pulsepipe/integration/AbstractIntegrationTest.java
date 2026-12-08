@@ -34,7 +34,7 @@ public abstract class AbstractIntegrationTest {
 
     static {
         if (System.getenv("PULSEPIPE_TEST_DB_URL") == null) {
-            POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("pulsepipe").withUsername("pulsepipe").withPassword("pulsepipe");
+            POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("pulsepipe").withUsername("pulsepipe").withPassword(java.util.UUID.randomUUID().toString());
             POSTGRES.start();
         } else {
             POSTGRES = null;

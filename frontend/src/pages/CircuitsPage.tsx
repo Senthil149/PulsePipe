@@ -31,7 +31,7 @@ export function CircuitsPage() {
         <div className="grid gap-5 lg:grid-cols-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-56" />)}</div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-2">
-          {res.data.map((c) => <CircuitCard key={c.destination} c={c} onChange={res.reload} />)}
+          {[...res.data].sort((a, b) => Number(a.state === 'CLOSED') - Number(b.state === 'CLOSED') || a.destination.localeCompare(b.destination)).map((c) => <CircuitCard key={c.destination} c={c} onChange={res.reload} />)}
         </div>
       )}
     </>
