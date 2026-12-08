@@ -46,8 +46,8 @@ public class CircuitBreakerService {
         if (state == CircuitState.CLOSED) {
             return CircuitPermit.CLOSED;
         }
-        if (state == CircuitState.OPEN && !tryHalfOpen(destination)) {
-            return CircuitPermit.rejected("circuit open");
+        if (state == CircuitState.OPEN) {
+            tryHalfOpen(destination); // only one caller wins; everyone then competes for probe slots below
         }
         int granted = jdbc.update("""
                 UPDATE circuit_breaker_states SET half_open_in_flight = half_open_in_flight + 1
@@ -58,8 +58,12 @@ public class CircuitBreakerService {
         }
         // The state may have moved to CLOSED between our read and the update.
         List<String> now = jdbc.queryForList("SELECT state FROM circuit_breaker_states WHERE destination = ?", String.class, destination);
-        return !now.isEmpty() && "CLOSED".equals(now.get(0)) ? CircuitPermit.CLOSED
-                : CircuitPermit.rejected("half-open probe limit reached");
+        String current = now.isEmpty() ? "CLOSED" : now.get(0);
+        return switch (current) {
+            case "CLOSED" -> CircuitPermit.CLOSED;
+            case "OPEN" -> CircuitPermit.rejected("circuit open");
+            default -> CircuitPermit.rejected("half-open probe limit reached");
+        };
     }
 
     /** OPEN -> HALF_OPEN once the open duration has elapsed. Safe to call from any thread. */

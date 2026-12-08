@@ -44,6 +44,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ErrorResponse> handleUnreadable(Exception ex, HttpServletRequest req) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof com.pulsepipe.security.SizeLimitedRequest.RequestTooLargeException) {
+                return build(HttpStatus.PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE", t.getMessage(), req, List.of());
+            }
+        }
         return build(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "Request body or parameters could not be parsed", req, List.of());
     }
 
@@ -60,6 +65,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException ex, HttpServletRequest req) {
         return build(HttpStatus.NOT_FOUND, "NOT_FOUND", "Resource not found", req, List.of());
+    }
+
+    @ExceptionHandler(com.pulsepipe.security.SizeLimitedRequest.RequestTooLargeException.class)
+    public ResponseEntity<ErrorResponse> handleTooLarge(RuntimeException ex, HttpServletRequest req) {
+        return build(HttpStatus.PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE", ex.getMessage(), req, List.of());
     }
 
     @ExceptionHandler(Exception.class)

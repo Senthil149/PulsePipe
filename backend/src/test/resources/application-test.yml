@@ -1,0 +1,31 @@
+pulsepipe:
+  security:
+    jwt-secret: test-only-secret-not-used-anywhere-else-0123456789
+    bootstrap-admin-password: test-admin-pw
+    bootstrap-operator-password: test-operator-pw
+    bootstrap-viewer-password: test-viewer-pw
+  worker:
+    count: 4
+    batch-size: 10
+    poll-interval-ms: 50
+    lease-seconds: 5
+    lease-recovery-interval-ms: 300
+    delivery-timeout-ms: 400
+  retry:
+    base-delay-ms: 50
+    max-delay-ms: 300
+  circuit:
+    failure-threshold: 3
+    open-duration-seconds: 1
+    half-open-max-calls: 2
+    half-open-success-threshold: 2
+  approval:
+    ttl-minutes: 5
+  simulator:
+    base-latency-ms: 0
+    latency-jitter-ms: 2
+  rate-limit:
+    enabled: false
+logging:
+  level:
+    com.pulsepipe: WARN

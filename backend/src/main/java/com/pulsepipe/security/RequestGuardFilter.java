@@ -32,10 +32,6 @@ public class RequestGuardFilter extends OncePerRequestFilter {
         boolean post = "POST".equalsIgnoreCase(request.getMethod());
         if (post && path.startsWith("/api/v1/events")) {
             long length = request.getContentLengthLong();
-            if (length < 0) {
-                reject(response, 411, "LENGTH_REQUIRED", "Content-Length header is required for ingestion");
-                return;
-            }
             if (length > props.ingestion().maxRequestBytes()) {
                 reject(response, 413, "PAYLOAD_TOO_LARGE", "Request body exceeds " + props.ingestion().maxRequestBytes() + " bytes");
                 return;
@@ -52,7 +48,16 @@ public class RequestGuardFilter extends OncePerRequestFilter {
             reject(response, 429, "RATE_LIMITED", "Too many login attempts; try again later");
             return;
         }
+        if (post && length(request) < 0) {
+            // Chunked body: count bytes while reading instead of trusting a header.
+            chain.doFilter(new SizeLimitedRequest(request, props.ingestion().maxRequestBytes()), response);
+            return;
+        }
         chain.doFilter(request, response);
+    }
+
+    private static long length(HttpServletRequest request) {
+        return request.getContentLengthLong();
     }
 
     static void reject(HttpServletResponse response, int status, String code, String message) throws IOException {
