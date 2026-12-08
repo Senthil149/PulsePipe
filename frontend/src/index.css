@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-abyss: #0A1020;
+  --color-deep: #0D1528;
+  --color-panel: #111A2E;
+  --color-raised: #17223A;
+  --color-hairline: #22304D;
+  --color-ink: #E6ECF8;
+  --color-muted: #8A97B3;
+  --color-faint: #5B6885;
+  --color-signal: #4C8DFF;
+  --color-violet: #8B6CFF;
+  --color-cyan: #3FD8E0;
+  --color-ok: #34D399;
+  --color-warn: #F5B84A;
+  --color-bad: #F26D7D;
+  --color-quarantine: #C084FC;
+
+  --radius-shell: 20px;
+  --radius-panel: 14px;
+  --radius-chip: 8px;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-abyss);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss02";
+}
+
+/* A single, quiet atmospheric light source behind the shell — not a gradient wash on components. */
+.atmosphere {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(76, 141, 255, 0.10), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(139, 108, 255, 0.07), transparent 60%),
+    var(--color-abyss);
+}
+
+/* Selective glass: used only for floating layers (top bar, drawers, toasts). */
+.glass {
+  background: rgba(17, 26, 46, 0.72);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::selection { background: rgba(76, 141, 255, 0.35); }
+
+.skeleton {
+  background: linear-gradient(90deg, #141e34 0%, #1b2742 50%, #141e34 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+
+/* Scrollbars that belong to the theme */
+* { scrollbar-width: thin; scrollbar-color: #26344f transparent; }
+
+/* Chart series (validated: dark surface #111A2E, all-pairs CVD ΔE ≥ 12.8, normal ΔE ≥ 21.8, contrast ≥ 3:1).
+   Status colours (ok/warn/bad) are reserved for state and never reused as a series colour. */
+@theme {
+  --color-series-1: #4C8DFF;
+  --color-series-2: #e76624;
+  --color-series-3: #00a888;
+}
