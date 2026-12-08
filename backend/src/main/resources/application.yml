@@ -1,0 +1,106 @@
+spring:
+  application:
+    name: pulsepipe
+  datasource:
+    url: ${PULSEPIPE_DB_URL:jdbc:postgresql://localhost:5432/pulsepipe}
+    username: ${PULSEPIPE_DB_USERNAME:pulsepipe}
+    password: ${PULSEPIPE_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${PULSEPIPE_DB_POOL_SIZE:20}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+      hibernate.jdbc.batch_size: 50
+  flyway:
+    enabled: true
+    # Never clean or recreate the schema on startup; migrations are additive only.
+    clean-disabled: true
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: UTC
+  mvc:
+    async:
+      request-timeout: -1
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: alpha
+
+logging:
+  level:
+    com.pulsepipe: INFO
+
+pulsepipe:
+  security:
+    jwt-secret: ${PULSEPIPE_JWT_SECRET:}
+    jwt-ttl-minutes: ${PULSEPIPE_JWT_TTL_MINUTES:480}
+    cors-allowed-origins: ${PULSEPIPE_CORS_ORIGINS:http://localhost:5173,http://localhost:3000}
+    bootstrap-admin-password: ${PULSEPIPE_ADMIN_PASSWORD:}
+    bootstrap-operator-password: ${PULSEPIPE_OPERATOR_PASSWORD:}
+    bootstrap-viewer-password: ${PULSEPIPE_VIEWER_PASSWORD:}
+  worker:
+    enabled: ${PULSEPIPE_WORKER_ENABLED:true}
+    count: ${PULSEPIPE_WORKER_COUNT:4}
+    batch-size: ${PULSEPIPE_WORKER_BATCH_SIZE:10}
+    poll-interval-ms: 250
+    lease-seconds: ${PULSEPIPE_WORKER_LEASE_SECONDS:30}
+    delivery-timeout-ms: ${PULSEPIPE_DELIVERY_TIMEOUT_MS:1500}
+    lease-recovery-interval-ms: 5000
+  retry:
+    base-delay-ms: ${PULSEPIPE_RETRY_BASE_DELAY_MS:1000}
+    max-delay-ms: ${PULSEPIPE_RETRY_MAX_DELAY_MS:60000}
+    multiplier: 2.0
+    jitter: true
+    unknown-max-retries: 2
+  circuit:
+    failure-threshold: ${PULSEPIPE_CIRCUIT_FAILURE_THRESHOLD:5}
+    open-duration-seconds: ${PULSEPIPE_CIRCUIT_OPEN_SECONDS:20}
+    half-open-max-calls: 2
+    half-open-success-threshold: 2
+    resume-rate-per-second: 20
+  approval:
+    ttl-minutes: 60
+    require-distinct-approver: true
+    max-bulk-replay-size: 1000
+  ingestion:
+    max-batch-size: 500
+    max-payload-bytes: 65536
+    max-request-bytes: 4194304
+  simulator:
+    enabled: ${PULSEPIPE_SIMULATOR_ENABLED:true}
+    base-latency-ms: 10
+    latency-jitter-ms: 30
+    traffic-events-per-second: 5
+  rate-limit:
+    enabled: true
+    ingest-burst: 500
+    ingest-per-second: 250
+    login-per-minute: 10
+  stream:
+    metrics-interval-ms: 2000
+    queue-capacity: 5000
