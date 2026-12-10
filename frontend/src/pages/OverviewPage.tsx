@@ -146,7 +146,9 @@ function CircuitsPanel({ m }: { m: Overview | null }) {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[14px] text-ink"><CircuitBoard className="h-4 w-4 text-faint" aria-hidden />{c.destination}</div>
                 <div className="mt-0.5 text-[12.5px] text-faint">
-                  {c.state === 'CLOSED' ? `${c.consecutiveFailures} consecutive failures` : `${c.waitingEvents} events waiting · opened ${relTime(c.openedAt)}`}
+                  {c.state === 'CLOSED'
+                    ? `${(c.failureRatePercent ?? 0).toFixed(1)}% failure rate · ${c.windowCalls ?? 0}/${c.windowSize ?? 20} sampled`
+                    : `${c.waitingEvents} events waiting · opened ${relTime(c.openedAt)}`}
                 </div>
               </div>
               <StatusPill value={c.state} />

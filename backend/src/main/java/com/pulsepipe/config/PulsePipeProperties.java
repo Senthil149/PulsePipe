@@ -50,10 +50,30 @@ public record PulsePipeProperties(
 
     public record Circuit(
             @DefaultValue("5") int failureThreshold,
+            @DefaultValue("20") int slidingWindowSize,
+            @DefaultValue("15") int minimumCalls,
+            @DefaultValue("50") int failureRateThresholdPercent,
             @DefaultValue("20") long openDurationSeconds,
             @DefaultValue("2") int halfOpenMaxCalls,
             @DefaultValue("2") int halfOpenSuccessThreshold,
             @DefaultValue("20") int resumeRatePerSecond) {
+        public Circuit {
+            if (slidingWindowSize < 1) {
+                throw new IllegalArgumentException("slidingWindowSize must be >= 1");
+            }
+            if (minimumCalls < 1 || minimumCalls > slidingWindowSize) {
+                throw new IllegalArgumentException("minimumCalls must be between 1 and slidingWindowSize");
+            }
+            if (failureRateThresholdPercent < 1 || failureRateThresholdPercent > 100) {
+                throw new IllegalArgumentException("failureRateThresholdPercent must be between 1 and 100");
+            }
+            if (openDurationSeconds < 1) {
+                throw new IllegalArgumentException("openDurationSeconds must be >= 1");
+            }
+            if (halfOpenMaxCalls < 1 || halfOpenSuccessThreshold < 1) {
+                throw new IllegalArgumentException("halfOpenMaxCalls and halfOpenSuccessThreshold must be >= 1");
+            }
+        }
     }
 
     public record Approval(

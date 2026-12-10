@@ -21,6 +21,7 @@ public class WorkerPool implements SmartLifecycle {
     private static final Logger log = LoggerFactory.getLogger(WorkerPool.class);
 
     private final PulsePipeProperties.Worker cfg;
+    private final PulsePipeProperties.Circuit circuitCfg;
     private final EventProcessor processor;
     private final com.pulsepipe.repository.EventStateRepository state;
     private final WorkerRegistry registry;
@@ -32,6 +33,7 @@ public class WorkerPool implements SmartLifecycle {
     public WorkerPool(PulsePipeProperties props, EventProcessor processor,
                       com.pulsepipe.repository.EventStateRepository state, WorkerRegistry registry, WorkSignal signal) {
         this.cfg = props.worker();
+        this.circuitCfg = props.circuit();
         this.processor = processor;
         this.state = state;
         this.registry = registry;
@@ -60,7 +62,7 @@ public class WorkerPool implements SmartLifecycle {
         while (running) {
             try {
                 stats.heartbeat("POLLING", null);
-                List<ClaimedEvent> batch = state.claim(workerId, cfg.batchSize(), cfg.leaseSeconds());
+                List<ClaimedEvent> batch = state.claim(workerId, cfg.batchSize(), cfg.leaseSeconds(), circuitCfg.halfOpenMaxCalls());
                 if (batch.isEmpty()) {
                     stats.heartbeat("IDLE", null);
                     signal.awaitWork(cfg.pollIntervalMs());

@@ -26,7 +26,7 @@ export function CircuitsPage() {
   return (
     <>
       <PageHeader title="Circuit breakers"
-        description="One breaker per destination, stored in PostgreSQL so every worker sees the same state. Consecutive transient failures open it; after the cool-off, probe deliveries decide whether it closes." />
+        description="One breaker per destination, stored in PostgreSQL so every worker sees the same state. A rolling failure-rate window opens it once minimum samples are reached; after the cool-off, probe deliveries decide whether it closes." />
       {res.error ? <ErrorState error={res.error} onRetry={res.reload} /> : !res.data ? (
         <div className="grid gap-5 lg:grid-cols-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-56" />)}</div>
       ) : (
@@ -45,7 +45,10 @@ function CircuitCard({ c, onChange }: { c: Circuit; onChange: () => void }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t) }, [])
   const remaining = c.state === 'OPEN' && c.retryAt ? Math.max(0, new Date(c.retryAt).getTime() - now) : null
-  const failPct = Math.min(1, c.consecutiveFailures / Math.max(1, c.failureThreshold))
+  const rate = c.failureRatePercent ?? 0
+  const threshold = Math.max(1, c.failureRateThresholdPercent ?? 50)
+  const failPct = Math.min(1, rate / threshold)
+  const minMet = (c.windowCalls ?? 0) >= (c.minimumCalls ?? 1)
 
   return (
     <Panel title={c.destination} aside={<StatusPill value={c.state} />}>
@@ -63,9 +66,9 @@ function CircuitCard({ c, onChange }: { c: Circuit; onChange: () => void }) {
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-[13px]">
         <div>
-          <dt className="text-faint">Consecutive failures</dt>
-          <dd className="tabular mt-0.5 text-ink">{c.consecutiveFailures} of {c.failureThreshold} to open</dd>
-          <div className="mt-1.5 h-1 rounded-full bg-deep"><div className={cx('h-full rounded-full transition-[width]', failPct >= 1 ? 'bg-bad' : failPct > 0.5 ? 'bg-warn' : 'bg-ok')} style={{ width: `${failPct * 100}%` }} /></div>
+          <dt className="text-faint">Failure rate</dt>
+          <dd className="tabular mt-0.5 text-ink">{rate.toFixed(1)}% <span className="text-faint">/ {threshold}% threshold</span></dd>
+          <div className="mt-1.5 h-1 rounded-full bg-deep"><div className={cx('h-full rounded-full transition-[width]', minMet && failPct >= 1 ? 'bg-bad' : failPct > 0.6 ? 'bg-warn' : 'bg-ok')} style={{ width: `${failPct * 100}%` }} /></div>
         </div>
         <div>
           <dt className="text-faint">{c.state === 'OPEN' ? 'Probing in' : c.state === 'HALF_OPEN' ? 'Probes' : 'Times opened'}</dt>
@@ -73,6 +76,10 @@ function CircuitCard({ c, onChange }: { c: Circuit; onChange: () => void }) {
             {c.state === 'OPEN' ? (remaining === null ? '—' : `${(remaining / 1000).toFixed(1)} s`)
               : c.state === 'HALF_OPEN' ? `${c.halfOpenSuccesses} succeeded, ${c.halfOpenInFlight} in flight` : c.openCount}
           </dd>
+        </div>
+        <div>
+          <dt className="text-faint">Rolling window</dt>
+          <dd className="tabular mt-0.5 text-ink">{c.windowFailures ?? 0} failed / {c.windowCalls ?? 0} sampled <span className="text-faint">(min {c.minimumCalls ?? 15} of {c.windowSize ?? 20})</span></dd>
         </div>
         <div><dt className="text-faint">Events waiting</dt><dd className="tabular mt-0.5 text-ink">{c.waitingEvents}</dd></div>
         <div><dt className="text-faint">Last change</dt><dd className="mt-0.5 text-ink" title={fmtDateTime(c.lastTransitionAt)}>{relTime(c.lastTransitionAt)}</dd></div>

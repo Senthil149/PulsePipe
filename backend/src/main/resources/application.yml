@@ -82,9 +82,12 @@ pulsepipe:
     unknown-max-retries: 2
   circuit:
     failure-threshold: ${PULSEPIPE_CIRCUIT_FAILURE_THRESHOLD:5}
+    sliding-window-size: ${PULSEPIPE_CIRCUIT_WINDOW_SIZE:20}
+    minimum-calls: ${PULSEPIPE_CIRCUIT_MIN_CALLS:15}
+    failure-rate-threshold-percent: ${PULSEPIPE_CIRCUIT_FAILURE_RATE_THRESHOLD:50}
     open-duration-seconds: ${PULSEPIPE_CIRCUIT_OPEN_SECONDS:20}
-    half-open-max-calls: 2
-    half-open-success-threshold: 2
+    half-open-max-calls: ${PULSEPIPE_CIRCUIT_HALF_OPEN_MAX_CALLS:2}
+    half-open-success-threshold: ${PULSEPIPE_CIRCUIT_HALF_OPEN_SUCCESS_THRESHOLD:2}
     resume-rate-per-second: 20
   approval:
     ttl-minutes: 60

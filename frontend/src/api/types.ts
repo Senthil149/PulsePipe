@@ -31,6 +31,8 @@ export interface Circuit {
   halfOpenInFlight: number; openedAt: string | null; lastFailureAt: string | null; lastTransitionAt: string
   lastTransitionReason: string | null; openCount: number; retryAt: string | null; failureThreshold: number
   openDurationSeconds: number; waitingEvents: number
+  windowSize: number; minimumCalls: number; failureRateThresholdPercent: number
+  windowCalls: number; windowFailures: number; failureRatePercent: number
 }
 export interface Overview {
   generatedAt: string; total: number; byStatus: Record<string, number>; processed: number; failed: number; pending: number

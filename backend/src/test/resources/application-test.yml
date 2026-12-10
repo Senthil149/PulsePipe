@@ -16,6 +16,9 @@ pulsepipe:
     max-delay-ms: 300
   circuit:
     failure-threshold: 3
+    sliding-window-size: 10
+    minimum-calls: 3
+    failure-rate-threshold-percent: 50
     open-duration-seconds: 1
     half-open-max-calls: 2
     half-open-success-threshold: 2

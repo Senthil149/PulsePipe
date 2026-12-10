@@ -29,6 +29,12 @@ public class CircuitBreakerStateEntity {
     private String lastTransitionReason;
     @Column(name = "open_count")
     private int openCount;
+    @Column(name = "window_outcomes", nullable = false)
+    private String windowOutcomes;
+    @Column(name = "window_calls", nullable = false)
+    private int windowCalls;
+    @Column(name = "window_failures", nullable = false)
+    private int windowFailures;
 
     protected CircuitBreakerStateEntity() {
     }
@@ -43,4 +49,7 @@ public class CircuitBreakerStateEntity {
     public Instant getLastTransitionAt() { return lastTransitionAt; }
     public String getLastTransitionReason() { return lastTransitionReason; }
     public int getOpenCount() { return openCount; }
+    public String getWindowOutcomes() { return windowOutcomes; }
+    public int getWindowCalls() { return windowCalls; }
+    public int getWindowFailures() { return windowFailures; }
 }

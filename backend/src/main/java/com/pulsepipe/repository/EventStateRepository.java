@@ -32,7 +32,8 @@ public class EventStateRepository {
                 SELECT e.id FROM events e
                 WHERE (e.status = 'PENDING' OR (e.status = 'RETRY_SCHEDULED' AND e.next_retry_at <= now()))
                   AND NOT EXISTS (SELECT 1 FROM circuit_breaker_states c
-                                  WHERE c.destination = e.destination AND c.state = 'OPEN')
+                                  WHERE c.destination = e.destination
+                                    AND (c.state = 'OPEN' OR (c.state = 'HALF_OPEN' AND c.half_open_in_flight >= ?)))
                 ORDER BY e.priority DESC, e.created_at
                 LIMIT ?
                 FOR UPDATE OF e SKIP LOCKED
@@ -59,7 +60,11 @@ public class EventStateRepository {
     }
 
     public List<ClaimedEvent> claim(String workerId, int limit, long leaseSeconds) {
-        return jdbc.query(CLAIM_SQL, CLAIMED, limit, workerId, leaseSeconds);
+        return claim(workerId, limit, leaseSeconds, Integer.MAX_VALUE);
+    }
+
+    public List<ClaimedEvent> claim(String workerId, int limit, long leaseSeconds, int halfOpenMaxCalls) {
+        return jdbc.query(CLAIM_SQL, CLAIMED, halfOpenMaxCalls, limit, workerId, leaseSeconds);
     }
 
     public boolean renewLease(long id, String workerId, long leaseSeconds) {

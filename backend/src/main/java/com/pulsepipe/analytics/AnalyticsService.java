@@ -85,10 +85,13 @@ public class AnalyticsService {
 
     private OpsDtos.CircuitDto toDto(CircuitBreakerStateEntity c, long openSeconds, long waiting) {
         Instant retryAt = c.getState() == CircuitState.OPEN && c.getOpenedAt() != null ? c.getOpenedAt().plusSeconds(openSeconds) : null;
+        double failureRate = c.getWindowCalls() <= 0 ? 0.0 : round(100.0 * c.getWindowFailures() / c.getWindowCalls());
         return new OpsDtos.CircuitDto(c.getDestination(), c.getState().name(), c.getConsecutiveFailures(),
                 c.getHalfOpenSuccesses(), c.getHalfOpenInFlight(), c.getOpenedAt(), c.getLastFailureAt(),
                 c.getLastTransitionAt(), c.getLastTransitionReason(), c.getOpenCount(), retryAt,
-                props.circuit().failureThreshold(), openSeconds, waiting);
+                props.circuit().failureThreshold(), openSeconds, waiting,
+                props.circuit().slidingWindowSize(), props.circuit().minimumCalls(),
+                props.circuit().failureRateThresholdPercent(), c.getWindowCalls(), c.getWindowFailures(), failureRate);
     }
 
     /** Per-minute (or coarser) throughput series with zero-filled gaps. */

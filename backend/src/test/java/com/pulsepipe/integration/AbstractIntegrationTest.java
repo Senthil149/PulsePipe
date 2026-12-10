@@ -130,7 +130,7 @@ public abstract class AbstractIntegrationTest {
         injections.clearAll();
         jdbc.execute("TRUNCATE events, event_attempts, recovery_approvals, recovery_actions, incidents, audit_logs, api_keys RESTART IDENTITY CASCADE");
         jdbc.update("UPDATE circuit_breaker_states SET state = 'CLOSED', consecutive_failures = 0, half_open_in_flight = 0, "
-                + "half_open_successes = 0, opened_at = NULL, open_count = 0");
+                + "half_open_successes = 0, window_outcomes = '', window_calls = 0, window_failures = 0, opened_at = NULL, open_count = 0");
         jdbc.update("UPDATE recovery_playbooks SET enabled = TRUE, cooldown_seconds = CASE code WHEN 'DESTINATION_RECOVERED' THEN 30 ELSE 0 END");
         playbooks.refresh();
     }

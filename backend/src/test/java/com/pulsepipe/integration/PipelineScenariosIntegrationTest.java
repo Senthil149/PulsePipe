@@ -218,7 +218,7 @@ class PipelineScenariosIntegrationTest extends AbstractIntegrationTest {
             ids.add(submit("USER_REGISTERED", Map.of("userId", "u" + i, "email", "a@b.test", "_simulate", Map.of("mode", "OUTAGE", "failTimes", 4))));
         }
         await().atMost(Duration.ofSeconds(60)).until(() -> ids.stream().allMatch(id -> "DEAD_LETTER".equals(status(id))));
-        jdbc.update("UPDATE circuit_breaker_states SET state = 'CLOSED', consecutive_failures = 0 WHERE destination = 'notifications-service'");
+        jdbc.update("UPDATE circuit_breaker_states SET state = 'CLOSED', consecutive_failures = 0, window_outcomes = '', window_calls = 0, window_failures = 0 WHERE destination = 'notifications-service'");
 
         JsonNode a = call(HttpMethod.GET, "/api/v1/pulsepilot/analysis?windowMinutes=60", "viewer", null).getBody();
         JsonNode pattern = a.get("patterns").get(0);

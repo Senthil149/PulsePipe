@@ -6,13 +6,18 @@ import com.pulsepipe.circuitbreaker.CircuitPermit;
 import com.pulsepipe.config.PulsePipeProperties;
 import com.pulsepipe.entity.AttemptType;
 import com.pulsepipe.entity.FailureCode;
+import com.pulsepipe.integration.DeliveryException;
 import com.pulsepipe.integration.DeliveryResult;
 import com.pulsepipe.integration.DestinationConnectionException;
 import com.pulsepipe.integration.EventHandler;
 import com.pulsepipe.integration.HandlerRegistry;
+import com.pulsepipe.integration.PayloadValidationException;
+import com.pulsepipe.integration.UnsupportedEventTypeException;
 import com.pulsepipe.recovery.Classification;
 import com.pulsepipe.recovery.FailureClassifier;
+import com.pulsepipe.recovery.FailureDecision;
 import com.pulsepipe.repository.EventStateRepository;
+import com.pulsepipe.entity.EventStatus;
 import com.pulsepipe.worker.ClaimedEvent;
 import com.pulsepipe.worker.DeliveryExecutor;
 import com.pulsepipe.worker.EventProcessor;
@@ -91,5 +96,49 @@ class EventProcessorTest {
         assertThat(result).isEqualTo(EventProcessor.Result.DEFERRED);
         verify(state).release(1L, "w-1", 1000L);
         verifyNoInteractions(executor);
+    }
+
+    @Test
+    void localValidationFailureDoesNotAffectCircuitHealth() throws Exception {
+        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.CLOSED);
+        when(executor.execute(any(), any())).thenThrow(new PayloadValidationException("totalAmount must be positive"));
+        when(outcomes.recordFailure(eq(event), eq("w-1"), any(), any(), any(Classification.class)))
+                .thenReturn(new FailureDecision(EventStatus.QUARANTINED, 0, 0, "INVALID_PAYLOAD", "quarantined", true));
+
+        EventProcessor.Result result = processor.process(event, "w-1");
+
+        assertThat(result).isEqualTo(EventProcessor.Result.FAILED);
+        verify(circuit).onNeutral("orders-service", false);
+        verify(circuit, never()).onSuccess(anyString(), anyBoolean());
+        verify(circuit, never()).onFailure(anyString(), anyBoolean(), anyBoolean(), anyString());
+    }
+
+    @Test
+    void unsupportedEventTypeDoesNotAffectCircuitHealth() throws Exception {
+        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.CLOSED);
+        when(handlers.get("ORDER_CREATED")).thenThrow(new UnsupportedEventTypeException("ORDER_CREATED"));
+        when(outcomes.recordFailure(eq(event), eq("w-1"), any(), any(), any(Classification.class)))
+                .thenReturn(new FailureDecision(EventStatus.QUARANTINED, 0, 0, "INVALID_PAYLOAD", "quarantined", true));
+
+        EventProcessor.Result result = processor.process(event, "w-1");
+
+        assertThat(result).isEqualTo(EventProcessor.Result.FAILED);
+        verify(circuit).onNeutral("orders-service", false);
+        verify(circuit, never()).onSuccess(anyString(), anyBoolean());
+    }
+
+    @Test
+    void permanentRejectionInHalfOpenReleasesProbeWithoutCountingSuccess() throws Exception {
+        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.halfOpenProbe());
+        when(executor.execute(any(), any())).thenThrow(new DeliveryException("orders-service", 422, "invalid"));
+        when(outcomes.recordFailure(eq(event), eq("w-1"), any(), any(), any(Classification.class)))
+                .thenReturn(new FailureDecision(EventStatus.QUARANTINED, 0, 0, "INVALID_PAYLOAD", "quarantined", true));
+
+        EventProcessor.Result result = processor.process(event, "w-1");
+
+        assertThat(result).isEqualTo(EventProcessor.Result.FAILED);
+        verify(circuit).onNeutral("orders-service", true);
+        verify(circuit, never()).onSuccess(anyString(), anyBoolean());
+        verify(circuit, never()).onFailure(anyString(), anyBoolean(), anyBoolean(), anyString());
     }
 }

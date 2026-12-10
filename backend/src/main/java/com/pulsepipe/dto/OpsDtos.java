@@ -13,7 +13,9 @@ public final class OpsDtos {
     public record CircuitDto(String destination, String state, int consecutiveFailures, int halfOpenSuccesses,
                              int halfOpenInFlight, Instant openedAt, Instant lastFailureAt, Instant lastTransitionAt,
                              String lastTransitionReason, int openCount, Instant retryAt, int failureThreshold,
-                             long openDurationSeconds, long waitingEvents) {
+                             long openDurationSeconds, long waitingEvents,
+                             int windowSize, int minimumCalls, int failureRateThresholdPercent,
+                             int windowCalls, int windowFailures, double failureRatePercent) {
     }
 
     public record IncidentDto(Long id, String title, String status, String severity, String destination,

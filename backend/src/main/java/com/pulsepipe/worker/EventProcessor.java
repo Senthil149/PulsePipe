@@ -84,7 +84,11 @@ public class EventProcessor {
             }
             boolean recorded = outcomes.recordFailure(event, workerId, started, finished, failure) != null;
             if (recorded) {
-                circuit.onFailure(event.destination(), permit.probe(), failure.isTransient(), failure.errorMessage());
+                if (failure.isTransient()) {
+                    circuit.onFailure(event.destination(), permit.probe(), true, failure.errorMessage());
+                } else {
+                    circuit.onNeutral(event.destination(), permit.probe());
+                }
             } else if (permit.probe()) {
                 circuit.releaseProbe(event.destination());
             }
