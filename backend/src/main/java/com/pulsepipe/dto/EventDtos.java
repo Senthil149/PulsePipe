@@ -49,7 +49,8 @@ public final class EventDtos {
     public record EventSummary(UUID eventId, String tenantId, String eventType, String status, String destination,
                                int priority, int retryCount, int maxRetries, int attemptCount, int replayCount,
                                String failureCategory, String failureCode, String lastError, String source,
-                               Instant createdAt, Instant updatedAt, Instant processedAt, Instant nextRetryAt) {
+                               Instant createdAt, Instant updatedAt, Instant processedAt, Instant nextRetryAt,
+                               Instant lastReplayedAt, String lastReplayedBy) {
     }
 
     public record AttemptDto(int attemptNumber, String attemptType, String workerId, Instant startedAt,

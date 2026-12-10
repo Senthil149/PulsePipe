@@ -77,7 +77,7 @@ public class EventQueryService {
                 .filter(ev -> !principal.isApiKey() || ev.getTenantId().equals(principal.tenantId()))
                 .orElseThrow(() -> ApiException.notFound("Event"));
         return Mappers.detail(e, attempts.findByEventDbIdOrderByAttemptNumberAsc(e.getId()),
-                principal.isApiKey() ? List.of() : actions.findByEventDbIdOrderByCreatedAtAsc(e.getId()));
+                principal.isApiKey() ? List.of() : actions.findForEventHistory(e.getId(), e.getEventId().toString()));
     }
 
     private static EventStatus parseStatus(String s) {

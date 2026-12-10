@@ -58,7 +58,10 @@ public class PlaybookEngine {
                 if (registry.isEnabled(PlaybookRegistry.UNKNOWN_FAILURE) && retries < limit) {
                     return retry(event, retries, PlaybookRegistry.UNKNOWN_FAILURE, c, limit);
                 }
-                return exhausted(event, EventStatus.FAILED, c, "bounded retry budget for unknown errors (" + limit + ") exhausted");
+                String reason = registry.isEnabled(PlaybookRegistry.UNKNOWN_FAILURE)
+                        ? "bounded retry budget for unknown errors (" + limit + ") exhausted"
+                        : "UNKNOWN_FAILURE playbook disabled";
+                return exhausted(event, EventStatus.FAILED, c, reason);
             }
         }
     }

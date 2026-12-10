@@ -75,11 +75,19 @@ public class EventProcessor {
         try {
             if (failure == null) {
                 boolean recorded = outcomes.recordSuccess(event, workerId, started, finished, result.message());
-                circuit.onSuccess(event.destination(), permit.probe());
+                if (recorded) {
+                    circuit.onSuccess(event.destination(), permit.probe());
+                } else if (permit.probe()) {
+                    circuit.releaseProbe(event.destination());
+                }
                 return recorded ? Result.PROCESSED : Result.SKIPPED;
             }
             boolean recorded = outcomes.recordFailure(event, workerId, started, finished, failure) != null;
-            circuit.onFailure(event.destination(), permit.probe(), failure.isTransient(), failure.errorMessage());
+            if (recorded) {
+                circuit.onFailure(event.destination(), permit.probe(), failure.isTransient(), failure.errorMessage());
+            } else if (permit.probe()) {
+                circuit.releaseProbe(event.destination());
+            }
             return recorded ? Result.FAILED : Result.SKIPPED;
         } catch (RuntimeException ex) {
             if (permit.probe()) {

@@ -8,6 +8,7 @@ export interface EventSummary {
   retryCount: number; maxRetries: number; attemptCount: number; replayCount: number
   failureCategory: string | null; failureCode: string | null; lastError: string | null; source: string
   createdAt: string; updatedAt: string; processedAt: string | null; nextRetryAt: string | null
+  lastReplayedAt?: string | null; lastReplayedBy?: string | null
 }
 export interface Attempt {
   attemptNumber: number; attemptType: string; workerId: string; startedAt: string; finishedAt: string | null

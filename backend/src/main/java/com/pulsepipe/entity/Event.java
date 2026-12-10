@@ -73,6 +73,10 @@ public class Event {
     @Enumerated(EnumType.STRING)
     @Column(name = "failure_code")
     private FailureCode failureCode;
+    @Column(name = "last_replayed_at")
+    private Instant lastReplayedAt;
+    @Column(name = "last_replayed_by")
+    private String lastReplayedBy;
 
     protected Event() {
     }
@@ -103,4 +107,6 @@ public class Event {
     public String getLastError() { return lastError; }
     public FailureCategory getFailureCategory() { return failureCategory; }
     public FailureCode getFailureCode() { return failureCode; }
+    public Instant getLastReplayedAt() { return lastReplayedAt; }
+    public String getLastReplayedBy() { return lastReplayedBy; }
 }

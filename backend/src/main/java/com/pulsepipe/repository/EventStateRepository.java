@@ -70,10 +70,18 @@ public class EventStateRepository {
 
     /** Gives an event back without consuming an attempt (e.g. circuit half-open probe slots are full). */
     public boolean release(long id, String workerId, long delayMs) {
+        if (delayMs <= 0) {
+            return jdbc.update("""
+                    UPDATE events SET status = CASE WHEN retry_count = 0 THEN 'PENDING' ELSE 'RETRY_SCHEDULED' END,
+                           next_retry_at = CASE WHEN retry_count = 0 THEN NULL ELSE now() END,
+                           locked_by = NULL, lease_expires_at = NULL,
+                           attempt_count = GREATEST(attempt_count - 1, 0), updated_at = now()
+                     WHERE id = ? AND status = 'PROCESSING' AND locked_by = ?""", id, workerId) == 1;
+        }
         return jdbc.update("""
-                UPDATE events SET status = CASE WHEN next_attempt_type = 'INITIAL' AND retry_count = 0 THEN 'PENDING' ELSE 'RETRY_SCHEDULED' END,
+                UPDATE events SET status = 'RETRY_SCHEDULED',
                        next_retry_at = now() + make_interval(secs => ?), locked_by = NULL, lease_expires_at = NULL,
-                       attempt_count = attempt_count - 1, updated_at = now()
+                       attempt_count = GREATEST(attempt_count - 1, 0), updated_at = now()
                  WHERE id = ? AND status = 'PROCESSING' AND locked_by = ?""", delayMs / 1000.0, id, workerId) == 1;
     }
 
@@ -121,15 +129,22 @@ public class EventStateRepository {
 
     /** Requeues replayable events with a fresh retry budget. Returns the ids actually requeued. */
     public List<Long> requeue(Collection<Long> ids, Collection<EventStatus> fromStatuses, AttemptType attemptType) {
+        return requeue(ids, fromStatuses, attemptType, null);
+    }
+
+    /** Requeues replayable events with a fresh retry budget and records replay actor/timestamp. */
+    public List<Long> requeue(Collection<Long> ids, Collection<EventStatus> fromStatuses, AttemptType attemptType, String actor) {
         if (ids.isEmpty()) {
             return List.of();
         }
         String statuses = String.join(",", fromStatuses.stream().map(s -> "'" + s.name() + "'").toList());
+        String replayedBy = actor != null && actor.length() > 64 ? actor.substring(0, 64) : actor;
         return jdbc.queryForList("""
                 UPDATE events SET status = 'PENDING', retry_count = 0, replay_count = replay_count + 1,
-                       next_attempt_type = ?, next_retry_at = NULL, updated_at = now()
+                       next_attempt_type = ?, next_retry_at = NULL, locked_by = NULL, lease_expires_at = NULL,
+                       last_replayed_at = now(), last_replayed_by = ?, updated_at = now()
                  WHERE id = ANY (?) AND status IN (""" + statuses + ") RETURNING id",
-                Long.class, attemptType.name(), ids.toArray(new Long[0]));
+                Long.class, attemptType.name(), replayedBy, ids.toArray(new Long[0]));
     }
 
     /**

@@ -66,12 +66,16 @@ public class ReplayService {
             throw ApiException.conflict("NOT_RETRYABLE", "Event in status " + e.getStatus() + " cannot be "
                     + (replay ? "replayed" : "retried") + "; allowed: " + allowed);
         }
+        findPendingBulkReplayApproval(List.of(eventId)).ifPresent(approvalId -> {
+            throw ApiException.conflict("REPLAY_ALREADY_PENDING",
+                    "Event already has a pending bulk replay approval (#" + approvalId + "); approve or reject it first");
+        });
+        String actor = CurrentActor.name();
         AttemptType type = replay ? AttemptType.REPLAY : AttemptType.MANUAL_RETRY;
-        List<Long> requeued = state.requeue(List.of(e.getId()), allowed, type);
+        List<Long> requeued = state.requeue(List.of(e.getId()), allowed, type, actor);
         if (requeued.isEmpty()) {
             throw ApiException.conflict("CONCURRENT_MODIFICATION", "Event changed state concurrently; reload and try again");
         }
-        String actor = CurrentActor.name();
         RecoveryAction action = actions.recordCompleted(null, type.name(), ActionMode.MANUAL, RecoveryActionStatus.COMPLETED,
                 eventId.toString(), e.getDestination(), e.getId(), null, Map.of("previousStatus", e.getStatus().name()),
                 reason == null || reason.isBlank() ? "Manual " + type.name().toLowerCase() + " requested" : reason,
@@ -94,6 +98,10 @@ public class ReplayService {
         if (ids.isEmpty()) {
             throw ApiException.unprocessable("NOTHING_TO_REPLAY", "No replayable events match the request", List.of());
         }
+        findPendingBulkReplayApproval(ids).ifPresent(existingId -> {
+            throw ApiException.conflict("DUPLICATE_REPLAY_REQUEST",
+                    "One or more selected events already have a pending bulk replay approval (#" + existingId + ")");
+        });
         engine.guardrailViolation(PlaybookRegistry.DLQ_BULK_REPLAY, null).ifPresent(v -> {
             throw ApiException.conflict("PLAYBOOK_GUARDRAIL", "Bulk replay blocked: " + v);
         });
@@ -124,17 +132,28 @@ public class ReplayService {
         StringBuilder sql = new StringBuilder("SELECT event_id FROM events WHERE status IN ");
         List<Object> args = new ArrayList<>();
         if (req.status() != null && !req.status().isBlank()) {
-            EventStatus s;
-            try {
-                s = EventStatus.valueOf(req.status().toUpperCase());
-            } catch (IllegalArgumentException ex) {
-                throw ApiException.badRequest("INVALID_FILTER", "Unknown status " + req.status());
+            List<EventStatus> statuses = Arrays.stream(req.status().split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .map(s -> {
+                        try {
+                            EventStatus parsed = EventStatus.valueOf(s.toUpperCase());
+                            if (!EventStatus.REPLAYABLE.contains(parsed)) {
+                                throw ApiException.badRequest("INVALID_FILTER", "Only DEAD_LETTER, FAILED or QUARANTINED events can be bulk replayed");
+                            }
+                            return parsed;
+                        } catch (IllegalArgumentException ex) {
+                            throw ApiException.badRequest("INVALID_FILTER", "Unknown status " + s);
+                        }
+                    })
+                    .distinct()
+                    .toList();
+            if (statuses.isEmpty()) {
+                sql.append("('DEAD_LETTER')");
+            } else {
+                sql.append("(").append(String.join(",", Collections.nCopies(statuses.size(), "?"))).append(")");
+                statuses.forEach(s -> args.add(s.name()));
             }
-            if (!EventStatus.REPLAYABLE.contains(s)) {
-                throw ApiException.badRequest("INVALID_FILTER", "Only DEAD_LETTER, FAILED or QUARANTINED events can be bulk replayed");
-            }
-            sql.append("(?)");
-            args.add(s.name());
         } else {
             sql.append("('DEAD_LETTER')");
         }
@@ -144,5 +163,27 @@ public class ReplayService {
         sql.append(" ORDER BY updated_at LIMIT ?");
         args.add(max);
         return jdbc.queryForList(sql.toString(), UUID.class, args.toArray());
+    }
+
+    private Optional<Long> findPendingBulkReplayApproval(Collection<UUID> eventIds) {
+        if (eventIds.isEmpty()) {
+            return Optional.empty();
+        }
+        String[] uuids = eventIds.stream().map(UUID::toString).toArray(String[]::new);
+        List<Long> existing = jdbc.queryForList("""
+                SELECT p.id
+                  FROM recovery_approvals p
+                  JOIN recovery_actions a ON a.id = p.recovery_action_id
+                 WHERE p.decision IS NULL
+                   AND p.expires_at > now()
+                   AND a.action_type = 'BULK_REPLAY'
+                   AND EXISTS (
+                       SELECT 1 FROM jsonb_array_elements_text(coalesce(a.parameters->'eventIds', '[]'::jsonb)) AS elem
+                        WHERE elem = ANY (?)
+                   )
+                 ORDER BY p.id DESC
+                 LIMIT 1
+                """, Long.class, (Object) uuids);
+        return existing.stream().findFirst();
     }
 }

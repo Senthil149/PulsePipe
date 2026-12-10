@@ -16,7 +16,8 @@ public final class Mappers {
         return new EventDtos.EventSummary(e.getEventId(), e.getTenantId(), e.getEventType(), e.getStatus().name(),
                 e.getDestination(), e.getPriority(), e.getRetryCount(), e.getMaxRetries(), e.getAttemptCount(),
                 e.getReplayCount(), name(e.getFailureCategory()), name(e.getFailureCode()), e.getLastError(),
-                e.getSource(), e.getCreatedAt(), e.getUpdatedAt(), e.getProcessedAt(), e.getNextRetryAt());
+                e.getSource(), e.getCreatedAt(), e.getUpdatedAt(), e.getProcessedAt(), e.getNextRetryAt(),
+                e.getLastReplayedAt(), e.getLastReplayedBy());
     }
 
     public static EventDtos.AttemptDto attempt(EventAttempt a) {

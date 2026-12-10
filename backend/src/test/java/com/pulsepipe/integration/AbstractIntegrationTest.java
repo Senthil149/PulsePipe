@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pulsepipe.integration.simulator.FailureInjectionRegistry;
 import com.pulsepipe.recovery.PlaybookRegistry;
 import com.pulsepipe.worker.WorkerPool;
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,8 +15,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -23,41 +27,85 @@ import java.util.UUID;
 import static org.awaitility.Awaitility.await;
 
 /**
- * Integration tests run the real application against a real PostgreSQL 16: a Testcontainers
- * container by default, or an existing database when PULSEPIPE_TEST_DB_URL is set (useful where
- * Docker is not available). One Spring context is shared by all integration tests.
+ * Integration tests run the real application against a real PostgreSQL:
+ * - an existing database when PULSEPIPE_TEST_DB_URL is set,
+ * - a Testcontainers PostgreSQL 16 container when Docker is available, or
+ * - an in-process EmbeddedPostgres instance when Docker is not installed locally.
+ * One Spring context is shared by all integration tests.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 public abstract class AbstractIntegrationTest {
     static final PostgreSQLContainer<?> POSTGRES;
+    static final EmbeddedPostgres EMBEDDED_POSTGRES;
 
     static {
-        if (System.getenv("PULSEPIPE_TEST_DB_URL") == null) {
+        if (System.getenv("PULSEPIPE_TEST_DB_URL") != null) {
+            POSTGRES = null;
+            EMBEDDED_POSTGRES = null;
+        } else if (isDockerAvailable()) {
             POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("pulsepipe").withUsername("pulsepipe").withPassword(java.util.UUID.randomUUID().toString());
             POSTGRES.start();
+            EMBEDDED_POSTGRES = null;
         } else {
             POSTGRES = null;
+            try {
+                EMBEDDED_POSTGRES = EmbeddedPostgres.builder().start();
+            } catch (IOException e) {
+                throw new UncheckedIOException("Failed to start embedded PostgreSQL for tests", e);
+            }
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                try {
+                    EMBEDDED_POSTGRES.close();
+                } catch (IOException ignored) {
+                }
+            }));
+        }
+    }
+
+    private static boolean isDockerAvailable() {
+        try {
+            return DockerClientFactory.instance().isDockerAvailable();
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", AbstractIntegrationTest::jdbcUrl);
-        registry.add("spring.datasource.username", () -> POSTGRES == null ? env("PULSEPIPE_TEST_DB_USERNAME", "pulsepipe") : POSTGRES.getUsername());
-        registry.add("spring.datasource.password", () -> POSTGRES == null ? env("PULSEPIPE_TEST_DB_PASSWORD", "pulsepipe") : POSTGRES.getPassword());
+        registry.add("spring.datasource.username", AbstractIntegrationTest::dbUser);
+        registry.add("spring.datasource.password", AbstractIntegrationTest::dbPassword);
     }
 
     public static String jdbcUrl() {
-        return POSTGRES == null ? System.getenv("PULSEPIPE_TEST_DB_URL") : POSTGRES.getJdbcUrl();
+        if (POSTGRES != null) {
+            return POSTGRES.getJdbcUrl();
+        }
+        if (EMBEDDED_POSTGRES != null) {
+            return EMBEDDED_POSTGRES.getJdbcUrl("postgres", "postgres");
+        }
+        return System.getenv("PULSEPIPE_TEST_DB_URL");
     }
 
     public static String dbUser() {
-        return POSTGRES == null ? env("PULSEPIPE_TEST_DB_USERNAME", "pulsepipe") : POSTGRES.getUsername();
+        if (POSTGRES != null) {
+            return POSTGRES.getUsername();
+        }
+        if (EMBEDDED_POSTGRES != null) {
+            return "postgres";
+        }
+        return env("PULSEPIPE_TEST_DB_USERNAME", "pulsepipe");
     }
 
     public static String dbPassword() {
-        return POSTGRES == null ? env("PULSEPIPE_TEST_DB_PASSWORD", "pulsepipe") : POSTGRES.getPassword();
+        if (POSTGRES != null) {
+            return POSTGRES.getPassword();
+        }
+        if (EMBEDDED_POSTGRES != null) {
+            return "postgres";
+        }
+        return env("PULSEPIPE_TEST_DB_PASSWORD", "pulsepipe");
     }
 
     private static String env(String k, String d) {

@@ -23,15 +23,16 @@ export function DlqPage() {
   const [reason, setReason] = useState('')
 
   const scope = {
-    // the backend bulk-replays one status at a time; with no status filter it targets dead letters
-    status: params.get('status') && !params.get('status')!.includes(',') ? params.get('status')! : 'DEAD_LETTER',
+    status: params.get('status') || DLQ.join(','),
     eventType: params.get('eventType') || undefined,
     destination: params.get('destination') || undefined,
+    failureCode: params.get('failureCode') || undefined,
   }
   const scopeText = [
-    humanize(scope.status).toLowerCase() + ' events',
+    params.get('status') ? `${humanize(scope.status).toLowerCase()} events` : 'all dead-letter, failed and quarantined events',
     scope.eventType && humanize(scope.eventType),
     scope.destination && `for ${scope.destination}`,
+    scope.failureCode && `with ${humanize(scope.failureCode).toLowerCase()}`,
   ].filter(Boolean).join(', ')
 
   return (

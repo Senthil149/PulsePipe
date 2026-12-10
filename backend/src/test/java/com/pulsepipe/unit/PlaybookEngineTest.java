@@ -53,10 +53,26 @@ class PlaybookEngineTest {
     }
 
     @Test
+    void zeroMaxRetriesDeadLettersImmediatelyOnTransientFailure() {
+        FailureDecision d = engine.decide(new View(0, 0, "x"), Classification.of(FailureCode.CONNECTION_ERROR, "r", "conn"));
+        assertThat(d.newStatus()).isEqualTo(EventStatus.DEAD_LETTER);
+        assertThat(d.newRetryCount()).isZero();
+        assertThat(d.openIncident()).isTrue();
+    }
+
+    @Test
+    void finalRetryAllowedWhenOneBelowMaxRetries() {
+        FailureDecision d = engine.decide(new View(4, 5, "x"), Classification.of(FailureCode.SERVICE_UNAVAILABLE, "r", "503"));
+        assertThat(d.newStatus()).isEqualTo(EventStatus.RETRY_SCHEDULED);
+        assertThat(d.newRetryCount()).isEqualTo(5);
+    }
+
+    @Test
     void permanentIsQuarantinedImmediately() {
         FailureDecision d = engine.decide(new View(0, 5, "x"), Classification.of(FailureCode.INVALID_PAYLOAD, "r", "bad"));
         assertThat(d.newStatus()).isEqualTo(EventStatus.QUARANTINED);
         assertThat(d.newRetryCount()).isZero();
+        assertThat(d.retryDelayMs()).isZero();
     }
 
     @Test
@@ -71,6 +87,14 @@ class PlaybookEngineTest {
         Classification c = Classification.of(FailureCode.UNKNOWN_ERROR, "r", "?");
         assertThat(engine.decide(new View(1, 5, "x"), c).newStatus()).isEqualTo(EventStatus.RETRY_SCHEDULED);
         assertThat(engine.decide(new View(2, 5, "x"), c).newStatus()).isEqualTo(EventStatus.FAILED);
+    }
+
+    @Test
+    void disabledUnknownPlaybookExplainsDisabledReason() {
+        when(registry.isEnabled(PlaybookRegistry.UNKNOWN_FAILURE)).thenReturn(false);
+        FailureDecision d = engine.decide(new View(0, 5, "x"), Classification.of(FailureCode.UNKNOWN_ERROR, "r", "?"));
+        assertThat(d.newStatus()).isEqualTo(EventStatus.FAILED);
+        assertThat(d.explanation()).contains("disabled");
     }
 
     @Test

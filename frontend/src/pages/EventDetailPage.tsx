@@ -60,6 +60,7 @@ export function EventDetailPage() {
               <Fact k="Payload hash" v={d.payloadHash.slice(0, 16) + '…'} mono />
               <Fact k="Created" v={fmtDateTime(e.createdAt)} />
               <Fact k="Processed" v={e.processedAt ? fmtDateTime(e.processedAt) : '—'} />
+              {e.lastReplayedAt && <Fact k="Last replayed" v={`${fmtDateTime(e.lastReplayedAt)}${e.lastReplayedBy ? ` by ${e.lastReplayedBy}` : ''}`} />}
               {e.nextRetryAt && <Fact k="Next retry" v={`${fmtDateTime(e.nextRetryAt)} (${relTime(e.nextRetryAt)})`} />}
               {d.lockedBy && <Fact k="Held by" v={`${d.lockedBy}, lease ends ${relTime(d.leaseExpiresAt)}`} mono />}
             </dl>

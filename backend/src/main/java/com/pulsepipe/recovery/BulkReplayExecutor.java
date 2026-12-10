@@ -7,6 +7,7 @@ import com.pulsepipe.entity.EventStatus;
 import com.pulsepipe.entity.RecoveryAction;
 import com.pulsepipe.repository.EventRepository;
 import com.pulsepipe.repository.EventStateRepository;
+import com.pulsepipe.security.CurrentActor;
 import com.pulsepipe.worker.WorkSignal;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -42,7 +43,8 @@ public class BulkReplayExecutor implements ApprovedActionExecutor {
         List<UUID> ids = new ArrayList<>();
         action.getParameters().path("eventIds").forEach(n -> ids.add(UUID.fromString(n.asText())));
         List<Event> found = events.findByEventIdIn(ids);
-        List<Long> requeued = state.requeue(found.stream().map(Event::getId).toList(), EventStatus.REPLAYABLE, AttemptType.BULK_REPLAY);
+        String actor = CurrentActor.name();
+        List<Long> requeued = state.requeue(found.stream().map(Event::getId).toList(), EventStatus.REPLAYABLE, AttemptType.BULK_REPLAY, actor);
         int skipped = ids.size() - requeued.size();
         found.stream().filter(e -> requeued.contains(e.getId())).limit(200).forEach(e ->
                 publisher.publishEvent(PipelineSignal.event("REPLAY_QUEUED", e.getEventId(), e.getEventType(),

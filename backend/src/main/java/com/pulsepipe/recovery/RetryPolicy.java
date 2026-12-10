@@ -44,6 +44,7 @@ public class RetryPolicy {
             return capped;
         }
         long half = capped / 2;
-        return half + (long) (random.getAsDouble() * (capped - half));
+        double sample = Math.max(0.0, Math.min(1.0, random.getAsDouble()));
+        return Math.min(capped, half + (long) (sample * (capped - half)));
     }
 }
