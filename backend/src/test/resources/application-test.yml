@@ -29,6 +29,11 @@ pulsepipe:
     latency-jitter-ms: 2
   rate-limit:
     enabled: false
+  webhook:
+    default-timeout-ms: 2000
+    max-response-bytes: 4096
+    secret-grace-hours: 24
+    allow-local-targets: false
 logging:
   level:
     com.pulsepipe: WARN

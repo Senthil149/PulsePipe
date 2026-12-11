@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Activity, BarChart3, Brain, CircuitBoard, FileKey2, Gauge, History, Inbox, LayoutDashboard, ListTree,
-  LogOut, Menu, Settings, ShieldCheck, Siren, Wrench, X,
+  LogOut, Menu, Moon, Settings, ShieldCheck, Siren, Sun, Webhook, Wrench, X,
 } from 'lucide-react'
 import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
@@ -31,6 +31,7 @@ const groups: { label: string; items: Item[] }[] = [
     { to: '/pulsepilot', label: 'PulsePilot', icon: <Brain /> },
   ] },
   { label: 'Administration', items: [
+    { to: '/destinations', label: 'Destinations', icon: <Webhook /> },
     { to: '/api-keys', label: 'API keys', icon: <FileKey2 />, role: 'ADMIN' },
     { to: '/settings', label: 'Settings', icon: <Settings /> },
   ] },
@@ -89,9 +90,25 @@ function LiveIndicator() {
 export function Shell() {
   const { session, logout } = useAuth()
   const [open, setOpen] = useState(false)
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('pulsepipe.theme')
+      return saved === 'light' ? 'light' : 'dark'
+    } catch {
+      return 'dark'
+    }
+  })
   const location = useLocation()
   const reduce = useReducedMotion()
   useEffect(() => setOpen(false), [location.pathname])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      localStorage.setItem('pulsepipe.theme', theme)
+    } catch {
+      // ignore storage failure in restricted environments
+    }
+  }, [theme])
 
   return (
     <div className="atmosphere flex min-h-full">
@@ -99,7 +116,7 @@ export function Shell() {
         <div className="mb-7 px-3"><Logo /></div>
         <div className="flex-1 overflow-y-auto pr-1"><Nav /></div>
         <div className="mt-4 rounded-xl border border-hairline/70 px-3 py-2.5 text-[12px] leading-snug text-faint">
-          Destinations in this build are simulated demonstration integrations.
+          Configure simulated or real HTTPS webhook destinations under Administration.
         </div>
       </aside>
 
@@ -121,7 +138,16 @@ export function Shell() {
             <div className="lg:hidden"><Logo compact /></div>
             <LiveIndicator />
           </div>
-          <div className="flex items-center gap-3 text-[13.5px]">
+          <div className="flex items-center gap-2 sm:gap-3 text-[13.5px]">
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline/70 bg-raised/50 text-muted transition-colors hover:border-signal/40 hover:text-ink"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
             <span className="hidden items-center gap-2 text-muted sm:flex"><Gauge className="h-4 w-4 text-faint" />{session?.username}<span className="rounded-md bg-raised px-1.5 py-0.5 text-[12px] text-ink ring-1 ring-hairline">{session?.role.toLowerCase()}</span></span>
             <button onClick={logout} className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-muted hover:bg-raised hover:text-ink"><LogOut className="h-4 w-4" />Sign out</button>
           </div>

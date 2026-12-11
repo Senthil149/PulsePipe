@@ -2,6 +2,7 @@ package com.pulsepipe.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pulsepipe.integration.DestinationRegistry;
 import com.pulsepipe.integration.simulator.FailureInjectionRegistry;
 import com.pulsepipe.recovery.PlaybookRegistry;
 import com.pulsepipe.worker.WorkerPool;
@@ -119,11 +120,21 @@ public abstract class AbstractIntegrationTest {
     @Autowired protected FailureInjectionRegistry injections;
     @Autowired protected WorkerPool workerPool;
     @Autowired protected PlaybookRegistry playbooks;
+    @Autowired protected DestinationRegistry destinationRegistry;
 
     private static final Map<String, String> tokens = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Set<WorkerPool> REGISTERED_POOLS = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
 
     @BeforeEach
     void resetState() {
+        REGISTERED_POOLS.add(workerPool);
+        synchronized (REGISTERED_POOLS) {
+            for (WorkerPool pool : REGISTERED_POOLS) {
+                if (pool != workerPool && pool.isRunning()) {
+                    pool.stop();
+                }
+            }
+        }
         if (!workerPool.isRunning()) {
             workerPool.start();
         }
@@ -131,8 +142,15 @@ public abstract class AbstractIntegrationTest {
         jdbc.execute("TRUNCATE events, event_attempts, recovery_approvals, recovery_actions, incidents, audit_logs, api_keys RESTART IDENTITY CASCADE");
         jdbc.update("UPDATE circuit_breaker_states SET state = 'CLOSED', consecutive_failures = 0, half_open_in_flight = 0, "
                 + "half_open_successes = 0, window_outcomes = '', window_calls = 0, window_failures = 0, opened_at = NULL, open_count = 0");
+        jdbc.update("DELETE FROM destinations WHERE code NOT IN ('orders-service','payments-gateway','inventory-service','notifications-service','logistics-service')");
+        jdbc.update("DELETE FROM circuit_breaker_states WHERE destination NOT IN ('orders-service','payments-gateway','inventory-service','notifications-service','logistics-service')");
+        jdbc.update("UPDATE destinations SET mode = 'SIMULATED', endpoint_url = NULL, timeout_ms = 5000, "
+                + "custom_headers = '{}'::jsonb, enabled = TRUE, signing_secret_enc = NULL, secret_prefix = NULL, "
+                + "previous_secret_enc = NULL, previous_secret_expires_at = NULL "
+                + "WHERE code IN ('orders-service','payments-gateway','inventory-service','notifications-service','logistics-service')");
         jdbc.update("UPDATE recovery_playbooks SET enabled = TRUE, cooldown_seconds = CASE code WHEN 'DESTINATION_RECOVERED' THEN 30 ELSE 0 END");
         playbooks.refresh();
+        destinationRegistry.refresh();
     }
 
     protected String token(String user) {

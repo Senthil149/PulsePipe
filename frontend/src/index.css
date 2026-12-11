@@ -83,3 +83,43 @@ body {
   --color-series-2: #e76624;
   --color-series-3: #00a888;
 }
+
+/* Light theme surface & contrast tokens */
+:root[data-theme='light'] {
+  --color-abyss: #F4F7FC;
+  --color-deep: #EAF0FA;
+  --color-panel: #FFFFFF;
+  --color-raised: #E5ECF8;
+  --color-hairline: #CED8EA;
+  --color-ink: #0F172A;
+  --color-muted: #465470;
+  --color-faint: #6D7B97;
+  --color-signal: #2563EB;
+  --color-violet: #6D28D9;
+  --color-cyan: #0891B2;
+  --color-ok: #059669;
+  --color-warn: #D97706;
+  --color-bad: #DC2626;
+  --color-quarantine: #9333EA;
+  color-scheme: light;
+}
+
+:root[data-theme='light'] .atmosphere {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(37, 99, 235, 0.08), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(109, 40, 217, 0.06), transparent 60%),
+    var(--color-abyss);
+}
+
+:root[data-theme='light'] .glass {
+  background: rgba(255, 255, 255, 0.82);
+}
+
+:root[data-theme='light'] .skeleton {
+  background: linear-gradient(90deg, #e5ecf8 0%, #f1f5fc 50%, #e5ecf8 100%);
+  background-size: 200% 100%;
+}
+
+:root[data-theme='light'] * {
+  scrollbar-color: #c1cde2 transparent;
+}

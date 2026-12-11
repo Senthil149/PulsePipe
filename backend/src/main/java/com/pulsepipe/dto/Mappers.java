@@ -2,7 +2,9 @@ package com.pulsepipe.dto;
 
 import com.pulsepipe.entity.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class Mappers {
     private Mappers() {
@@ -69,5 +71,31 @@ public final class Mappers {
         return new OpsDtos.ApiKeyDto(k.getId(), k.getName(), k.getKeyPrefix(), k.getTenantId(),
                 k.getCreatedBy() == null ? null : k.getCreatedBy().getUsername(), k.getCreatedAt(),
                 k.getLastUsedAt(), k.getRevokedAt());
+    }
+
+    public static DestinationDtos.DestinationDto destination(Destination d) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        if (d.getCustomHeaders() != null && d.getCustomHeaders().isObject()) {
+            d.getCustomHeaders().properties().forEach(entry -> {
+                if (entry.getValue() != null && entry.getValue().isValueNode()) {
+                    headers.put(entry.getKey(), entry.getValue().asText(""));
+                }
+            });
+        }
+        return new DestinationDtos.DestinationDto(
+                d.getCode(),
+                d.getName(),
+                d.getMode(),
+                d.getEndpointUrl(),
+                d.getTimeoutMs(),
+                Map.copyOf(headers),
+                d.isEnabled(),
+                d.getSigningSecretEnc() != null && !d.getSigningSecretEnc().isBlank(),
+                d.getSecretPrefix(),
+                d.getPreviousSecretEnc() != null && !d.getPreviousSecretEnc().isBlank(),
+                d.getPreviousSecretExpiresAt(),
+                d.getCreatedAt(),
+                d.getUpdatedAt(),
+                d.getUpdatedBy());
     }
 }

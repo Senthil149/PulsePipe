@@ -1,6 +1,7 @@
 package com.pulsepipe.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.util.List;
@@ -19,7 +20,26 @@ public record PulsePipeProperties(
         Ingestion ingestion,
         Simulator simulator,
         RateLimit rateLimit,
-        Stream stream) {
+        Stream stream,
+        Webhook webhook) {
+
+    @ConstructorBinding
+    public PulsePipeProperties {
+    }
+
+    public PulsePipeProperties(
+            Security security,
+            Worker worker,
+            Retry retry,
+            Circuit circuit,
+            Approval approval,
+            Ingestion ingestion,
+            Simulator simulator,
+            RateLimit rateLimit,
+            Stream stream) {
+        this(security, worker, retry, circuit, approval, ingestion, simulator, rateLimit, stream,
+                new Webhook(null, 5000, 4096, 24, false));
+    }
 
     public record Security(
             String jwtSecret,
@@ -105,5 +125,24 @@ public record PulsePipeProperties(
     public record Stream(
             @DefaultValue("2000") long metricsIntervalMs,
             @DefaultValue("5000") int queueCapacity) {
+    }
+
+    public record Webhook(
+            String masterKey,
+            @DefaultValue("5000") int defaultTimeoutMs,
+            @DefaultValue("4096") int maxResponseBytes,
+            @DefaultValue("24") long secretGraceHours,
+            @DefaultValue("false") boolean allowLocalTargets) {
+        public Webhook {
+            if (defaultTimeoutMs < 500 || defaultTimeoutMs > 15_000) {
+                throw new IllegalArgumentException("defaultTimeoutMs must be between 500 and 15000");
+            }
+            if (maxResponseBytes < 256 || maxResponseBytes > 1_048_576) {
+                throw new IllegalArgumentException("maxResponseBytes must be between 256 and 1048576");
+            }
+            if (secretGraceHours < 0 || secretGraceHours > 720) {
+                throw new IllegalArgumentException("secretGraceHours must be between 0 and 720");
+            }
+        }
     }
 }

@@ -39,6 +39,7 @@ class FailureClassifierTest {
                 Arguments.of(new DeliveryException("d", 400, "bad"), FailureCode.REJECTED_BY_DESTINATION),
                 Arguments.of(new DeliveryException("d", 404, "missing"), FailureCode.REJECTED_BY_DESTINATION),
                 Arguments.of(new DeliveryException("d", 401, "unauth"), FailureCode.REJECTED_BY_DESTINATION),
+                Arguments.of(new DeliveryException("d", 302, "redirect"), FailureCode.REJECTED_BY_DESTINATION),
                 Arguments.of(new PayloadValidationException("amount"), FailureCode.INVALID_PAYLOAD),
                 Arguments.of(new UnsupportedEventTypeException("X"), FailureCode.UNSUPPORTED_EVENT_TYPE),
                 Arguments.of(new IllegalStateException("weird"), FailureCode.UNKNOWN_ERROR),

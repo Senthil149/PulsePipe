@@ -17,11 +17,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 @Component
 public class DeliveryExecutor {
+    private static final long MAX_DELIVERY_TIMEOUT_MS = 15_000L;
+
     private final ExecutorService executor;
-    private final long timeoutMs;
+    private final long defaultTimeoutMs;
+    private final long leaseMs;
 
     public DeliveryExecutor(PulsePipeProperties props) {
-        this.timeoutMs = props.worker().deliveryTimeoutMs();
+        this.defaultTimeoutMs = props.worker().deliveryTimeoutMs();
+        this.leaseMs = props.worker().leaseSeconds() * 1000L;
         int threads = Math.max(2, props.worker().count() * 2);
         AtomicInteger n = new AtomicInteger();
         this.executor = new ThreadPoolExecutor(threads, threads, 60, TimeUnit.SECONDS, new LinkedBlockingQueue<>(threads * 4),
@@ -33,12 +37,17 @@ public class DeliveryExecutor {
     }
 
     public DeliveryResult execute(EventHandler handler, EventContext ctx) throws Exception {
+        return execute(handler, ctx, defaultTimeoutMs);
+    }
+
+    public DeliveryResult execute(EventHandler handler, EventContext ctx, long requestedTimeoutMs) throws Exception {
+        long effectiveTimeoutMs = clampToSafeTimeout(requestedTimeoutMs);
         Future<DeliveryResult> future = executor.submit(() -> handler.handle(ctx));
         try {
-            return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+            return future.get(effectiveTimeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             future.cancel(true);
-            throw new DeliveryTimeoutException("No response from " + ctx.destination() + " within " + timeoutMs + "ms");
+            throw new DeliveryTimeoutException("No response from " + ctx.destination() + " within " + effectiveTimeoutMs + "ms");
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof Exception ex) {
@@ -46,6 +55,13 @@ public class DeliveryExecutor {
             }
             throw e;
         }
+    }
+
+    public long clampToSafeTimeout(long requestedTimeoutMs) {
+        long overheadReserveMs = Math.min(2000L, Math.max(250L, leaseMs / 4));
+        long maxSafeForLease = Math.max(250L, leaseMs - overheadReserveMs);
+        long requested = requestedTimeoutMs > 0 ? requestedTimeoutMs : defaultTimeoutMs;
+        return Math.max(100L, Math.min(requested, Math.min(MAX_DELIVERY_TIMEOUT_MS, maxSafeForLease)));
     }
 
     @PreDestroy

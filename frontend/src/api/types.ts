@@ -92,4 +92,39 @@ export interface Injection { destination: string; mode: string; failureRatePerce
 export interface SimulatorStatus { enabled: boolean; trafficEnabled: boolean; trafficEventsPerSecond: number; injections: Injection[]; destinations: string[]; deliveredByDestination: Record<string, number>; notice: string }
 export interface AuditEntry { id: number; actor: string; action: string; entityType: string; entityId: string | null; details: Record<string, unknown>; createdAt: string }
 export interface PipelineSignal { stage: string; eventId: string | null; eventType: string | null; destination: string | null; status: string | null; detail: string | null; at: string; data: Record<string, unknown> }
+export type DestinationMode = 'SIMULATED' | 'WEBHOOK'
+export interface Destination {
+  code: string
+  name: string
+  mode: DestinationMode
+  endpointUrl: string | null
+  timeoutMs: number
+  customHeaders: Record<string, string>
+  enabled: boolean
+  hasSecret: boolean
+  secretPrefix: string | null
+  hasPreviousSecret: boolean
+  previousSecretExpiresAt: string | null
+  createdAt: string
+  updatedAt: string
+  updatedBy: string | null
+}
+export interface DestinationSecretResponse {
+  destination: Destination
+  signingSecret: string | null
+  warning: string | null
+}
+export interface RotateSecretResponse {
+  destination: Destination
+  signingSecret: string
+  previousSecretExpiresAt: string | null
+  warning: string | null
+}
+export interface WebhookTestResponse {
+  destination: string
+  reachable: boolean
+  statusCode: number | null
+  durationMs: number
+  detail: string
+}
 export interface ApiError { status: number; code: string; message: string; details: string[] }

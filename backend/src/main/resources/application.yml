@@ -110,3 +110,9 @@ pulsepipe:
   stream:
     metrics-interval-ms: 2000
     queue-capacity: 5000
+  webhook:
+    master-key: ${PULSEPIPE_WEBHOOK_MASTER_KEY:}
+    default-timeout-ms: ${PULSEPIPE_WEBHOOK_TIMEOUT_MS:5000}
+    max-response-bytes: ${PULSEPIPE_WEBHOOK_MAX_RESPONSE_BYTES:4096}
+    secret-grace-hours: ${PULSEPIPE_WEBHOOK_SECRET_GRACE_HOURS:24}
+    allow-local-targets: ${PULSEPIPE_WEBHOOK_ALLOW_LOCAL_TARGETS:false}

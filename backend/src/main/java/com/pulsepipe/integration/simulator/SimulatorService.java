@@ -5,7 +5,9 @@ import com.pulsepipe.audit.AuditService;
 import com.pulsepipe.config.PulsePipeProperties;
 import com.pulsepipe.dto.EventDtos;
 import com.pulsepipe.dto.OpsDtos;
+import com.pulsepipe.entity.DestinationMode;
 import com.pulsepipe.exception.ApiException;
+import com.pulsepipe.repository.DestinationRepository;
 import com.pulsepipe.security.AuthPrincipal;
 import com.pulsepipe.security.CurrentActor;
 import com.pulsepipe.service.EventIngestionService;
@@ -32,17 +34,20 @@ public class SimulatorService {
     private final EventTypeService eventTypes;
     private final FailureInjectionRegistry injections;
     private final SimulatedDestinationClient client;
+    private final DestinationRepository destinations;
     private final AuditService audit;
     private final PulsePipeProperties props;
     private volatile boolean trafficEnabled;
     private volatile int trafficRate;
 
     public SimulatorService(EventIngestionService ingestion, EventTypeService eventTypes, FailureInjectionRegistry injections,
-                            SimulatedDestinationClient client, AuditService audit, PulsePipeProperties props) {
+                            SimulatedDestinationClient client, DestinationRepository destinations, AuditService audit,
+                            PulsePipeProperties props) {
         this.ingestion = ingestion;
         this.eventTypes = eventTypes;
         this.injections = injections;
         this.client = client;
+        this.destinations = destinations;
         this.audit = audit;
         this.props = props;
         this.trafficRate = props.simulator().trafficEventsPerSecond();
@@ -115,6 +120,12 @@ public class SimulatorService {
         if (!destinations().contains(destination)) {
             throw ApiException.notFound("Destination " + destination);
         }
+        destinations.findById(destination).ifPresent(d -> {
+            if (d.getMode() == DestinationMode.WEBHOOK) {
+                throw ApiException.conflict("WEBHOOK_DESTINATION",
+                        "Failure injection is only supported for SIMULATED destinations; '" + destination + "' is configured as WEBHOOK");
+            }
+        });
         int rate = req.failureRatePercent() == null ? 100 : req.failureRatePercent();
         Instant expires = req.durationSeconds() == null ? null : Instant.now().plusSeconds(req.durationSeconds());
         var inj = injections.set(destination, mode, rate, expires, req.maxFailures());

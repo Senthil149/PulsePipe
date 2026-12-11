@@ -58,6 +58,10 @@ public class FailureClassifier {
                 return Classification.of(FailureCode.REJECTED_BY_DESTINATION,
                         "HTTP " + s + ": the destination rejected the request content; resending the same payload will not succeed.", message);
             }
+            if (s >= 300) {
+                return Classification.of(FailureCode.REJECTED_BY_DESTINATION,
+                        "HTTP " + s + ": unexpected redirect response; redirects are disabled for security and will not be retried.", message);
+            }
         }
         return Classification.of(FailureCode.UNKNOWN_ERROR,
                 "Unrecognised failure (" + t.getClass().getSimpleName() + "); given a small bounded retry budget, then flagged for investigation.", message);

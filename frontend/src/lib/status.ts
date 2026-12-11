@@ -28,6 +28,8 @@ export const statusTone: Record<string, { fg: string; bg: string; dot: string; l
   HIGH: { fg: 'text-bad', bg: 'bg-bad/12', dot: 'bg-bad', label: 'High' },
   CRITICAL: { fg: 'text-bad', bg: 'bg-bad/20', dot: 'bg-bad', label: 'Critical' },
   INFO: { fg: 'text-muted', bg: 'bg-hairline/40', dot: 'bg-muted', label: 'Info' },
+  WEBHOOK: { fg: 'text-cyan', bg: 'bg-cyan/12', dot: 'bg-cyan', label: 'Webhook' },
+  SIMULATED: { fg: 'text-violet', bg: 'bg-violet/14', dot: 'bg-violet', label: 'Simulated' },
 }
 
 export function tone(key: string | null | undefined) {

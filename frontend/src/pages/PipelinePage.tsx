@@ -1,10 +1,10 @@
-import { FlaskConical, Pause, Play, Send, Zap } from 'lucide-react'
-import { useState } from 'react'
+import { AlertTriangle, FlaskConical, Globe, Pause, Play, Send, Zap } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api/client'
-import type { SimulatorStatus } from '../api/types'
+import type { Destination, SimulatorStatus } from '../api/types'
 import { PipelineBoard } from '../components/PipelineBoard'
-import { Button, cx, ErrorState, Field, inputClass, PageHeader, Panel, Skeleton } from '../components/ui'
+import { Button, cx, ErrorState, Field, inputClass, PageHeader, Panel, Skeleton, StatusPill } from '../components/ui'
 import { useAction } from '../hooks/useAction'
 import { useApi } from '../hooks/useApi'
 import { useAuth } from '../hooks/AuthContext'
@@ -24,6 +24,7 @@ const modeHelp: Record<string, string> = {
 export function PipelinePage() {
   const { can } = useAuth()
   const sim = useApi<SimulatorStatus>('/simulator', { refreshMs: 5000 })
+  const destinations = useApi<Destination[]>('/destinations', { refreshMs: 5000 })
   return (
     <>
       <PageHeader
@@ -36,7 +37,7 @@ export function PipelinePage() {
           {can('OPERATOR') && sim.data?.enabled ? (
             <>
               <GeneratePanel sim={sim.data} onChange={sim.reload} />
-              <InjectPanel sim={sim.data} onChange={sim.reload} />
+              <InjectPanel sim={sim.data} destinations={destinations.data ?? []} onChange={sim.reload} />
             </>
           ) : sim.error ? <div className="lg:col-span-2"><ErrorState error={sim.error} onRetry={sim.reload} /></div> : sim.loading ? (
             <><Skeleton className="h-64" /><Skeleton className="h-64" /></>
@@ -93,32 +94,59 @@ function GeneratePanel({ sim, onChange }: { sim: SimulatorStatus; onChange: () =
   )
 }
 
-function InjectPanel({ sim, onChange }: { sim: SimulatorStatus; onChange: () => void }) {
+function InjectPanel({ sim, destinations, onChange }: { sim: SimulatorStatus; destinations: Destination[]; onChange: () => void }) {
   const { busy, run } = useAction()
   const [dest, setDest] = useState(sim.destinations[0] ?? '')
   const [mode, setMode] = useState<string>('NETWORK_ERROR')
   const [pct, setPct] = useState(100)
   const [secs, setSecs] = useState(60)
+  const destByCode = useMemo(() => new Map(destinations.map((d) => [d.code, d])), [destinations])
+  const selectedDest = destByCode.get(dest)
+  const isWebhook = selectedDest?.mode === 'WEBHOOK'
 
   return (
-    <Panel title="Inject destination failures" aside={<Zap className="h-4 w-4" aria-hidden />}>
+    <Panel title="Inject destination failures" aside={selectedDest ? <StatusPill value={selectedDest.mode} /> : <Zap className="h-4 w-4" aria-hidden />}>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Destination">
-          <select className={inputClass} value={dest} onChange={(e) => setDest(e.target.value)}>
-            {sim.destinations.map((d) => <option key={d}>{d}</option>)}
+          <select className={inputClass} value={dest} onChange={(e) => setDest(e.target.value)} aria-label="Destination">
+            {sim.destinations.map((d) => {
+              const info = destByCode.get(d)
+              return (
+                <option key={d} value={d}>
+                  {d}{info?.mode === 'WEBHOOK' ? ' (Real webhook)' : ''}
+                </option>
+              )
+            })}
           </select>
         </Field>
         <Field label="Failure">
-          <select className={inputClass} value={mode} onChange={(e) => setMode(e.target.value)}>
+          <select className={inputClass} value={mode} onChange={(e) => setMode(e.target.value)} disabled={isWebhook}>
             {modes.map((m) => <option key={m} value={m}>{humanize(m)}</option>)}
           </select>
         </Field>
-        <Field label="Failure rate, %"><input type="number" min={0} max={100} className={inputClass} value={pct} onChange={(e) => setPct(Number(e.target.value))} /></Field>
-        <Field label="For seconds"><input type="number" min={1} max={3600} className={inputClass} value={secs} onChange={(e) => setSecs(Number(e.target.value))} /></Field>
+        <Field label="Failure rate, %"><input type="number" min={0} max={100} className={inputClass} value={pct} onChange={(e) => setPct(Number(e.target.value))} disabled={isWebhook} /></Field>
+        <Field label="For seconds"><input type="number" min={1} max={3600} className={inputClass} value={secs} onChange={(e) => setSecs(Number(e.target.value))} disabled={isWebhook} /></Field>
       </div>
-      <p className="mt-2 text-[12.5px] text-faint">{modeHelp[mode]}</p>
-      <Button className="mt-3 w-full" variant="danger" icon={<Zap className="h-4 w-4" />} busy={busy === 'inject'}
+      {isWebhook ? (
+        <div role="status" className="mt-3 flex items-start gap-2.5 rounded-xl border border-warn/35 bg-warn/10 p-3 text-[13px]">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden />
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2 font-medium text-ink">
+              <Globe className="h-3.5 w-3.5 text-cyan" aria-hidden />
+              <span>{dest} is a real WEBHOOK destination</span>
+            </div>
+            <p className="text-muted">
+              Simulator failure injection is unavailable for real webhook targets. Faults and status codes come directly from the configured HTTP receiver.{' '}
+              <Link className="font-medium text-signal hover:underline" to="/destinations">Manage destination</Link>
+            </p>
+          </div>
+        </div>
+      ) : (
+        <p className="mt-2 text-[12.5px] text-faint">{modeHelp[mode]}</p>
+      )}
+      <Button className="mt-3 w-full" variant="danger" icon={<Zap className="h-4 w-4" />} busy={busy === 'inject'} disabled={isWebhook || !dest}
         onClick={async () => {
+          if (isWebhook || !dest) return
           await run('inject', () => api.put(`/simulator/injections/${encodeURIComponent(dest)}`, { mode, failureRatePercent: pct, durationSeconds: secs }),
             () => `Injecting ${humanize(mode).toLowerCase()} into ${dest} for ${secs}s`)
           onChange()

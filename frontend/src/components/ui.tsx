@@ -55,7 +55,7 @@ export function Button({ variant = 'secondary', busy, icon, children, className,
   ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; icon?: ReactNode }) {
   const styles: Record<Variant, string> = {
     primary: 'bg-signal text-white hover:bg-[#5d99ff] shadow-[0_0_0_1px_rgba(76,141,255,0.5),0_8px_24px_-12px_rgba(76,141,255,0.8)]',
-    secondary: 'border border-hairline bg-raised text-ink hover:border-[#2f4166] hover:bg-[#1b2843]',
+    secondary: 'border border-hairline bg-raised text-ink hover:border-signal/40 hover:bg-raised/80',
     ghost: 'text-muted hover:bg-raised hover:text-ink',
     danger: 'border border-bad/40 bg-bad/10 text-bad hover:bg-bad/20',
   }

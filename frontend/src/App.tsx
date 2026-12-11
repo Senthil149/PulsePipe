@@ -10,6 +10,7 @@ const ApiKeysPage = lazy(() => import('./pages/ApiKeysPage').then((m) => ({ defa
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })))
 const AttemptsPage = lazy(() => import('./pages/AttemptsPage').then((m) => ({ default: m.AttemptsPage })))
 const CircuitsPage = lazy(() => import('./pages/CircuitsPage').then((m) => ({ default: m.CircuitsPage })))
+const DestinationsPage = lazy(() => import('./pages/DestinationsPage').then((m) => ({ default: m.DestinationsPage })))
 const DlqPage = lazy(() => import('./pages/DlqPage').then((m) => ({ default: m.DlqPage })))
 const EventDetailPage = lazy(() => import('./pages/EventDetailPage').then((m) => ({ default: m.EventDetailPage })))
 const EventsPage = lazy(() => import('./pages/EventsPage').then((m) => ({ default: m.EventsPage })))
@@ -45,6 +46,7 @@ export function App() {
         <Route path="circuits" element={<CircuitsPage />} />
         <Route path="incidents" element={<IncidentsPage />} />
         <Route path="pulsepilot" element={<PulsePilotPage />} />
+        <Route path="destinations" element={<DestinationsPage />} />
         <Route path="api-keys" element={can('ADMIN') ? <ApiKeysPage /> : <Navigate to="/" replace />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
