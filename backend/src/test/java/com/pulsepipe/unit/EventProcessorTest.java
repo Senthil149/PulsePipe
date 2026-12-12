@@ -57,14 +57,15 @@ class EventProcessorTest {
         processor = new EventProcessor(state, circuit, handlers, executor, classifier, outcomes, publisher, props);
         event = new ClaimedEvent(1L, UUID.randomUUID(), "default", "ORDER_CREATED", "orders-service",
                 new ObjectMapper().readTree("{}"), 0, 5, 1, AttemptType.INITIAL, 0);
-        when(state.renewLease(1L, "w-1", 30L)).thenReturn(true);
+        when(state.remainingLeaseMs(1L, "w-1")).thenReturn(30_000L);
+        when(executor.clampToSafeTimeout(anyLong())).thenReturn(1500L);
         when(handlers.get("ORDER_CREATED")).thenReturn(mock(EventHandler.class));
     }
 
     @Test
     void lostLeaseOnSuccessDoesNotUpdateCircuitAndReleasesProbe() throws Exception {
-        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.halfOpenProbe());
-        when(executor.execute(any(), any())).thenReturn(new DeliveryResult(202, "ok", false));
+        when(circuit.acquireForEvent("orders-service", 1L, "w-1", 30L)).thenReturn(CircuitPermit.halfOpenProbe());
+        when(executor.execute(any(), any(), anyLong())).thenReturn(new DeliveryResult(202, "ok", false));
         when(outcomes.recordSuccess(eq(event), eq("w-1"), any(), any(), eq("ok"))).thenReturn(false);
 
         EventProcessor.Result result = processor.process(event, "w-1");
@@ -76,8 +77,8 @@ class EventProcessorTest {
 
     @Test
     void lostLeaseOnFailureDoesNotUpdateCircuitAndReleasesProbe() throws Exception {
-        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.halfOpenProbe());
-        when(executor.execute(any(), any())).thenThrow(new DestinationConnectionException("reset"));
+        when(circuit.acquireForEvent("orders-service", 1L, "w-1", 30L)).thenReturn(CircuitPermit.halfOpenProbe());
+        when(executor.execute(any(), any(), anyLong())).thenThrow(new DestinationConnectionException("reset"));
         when(outcomes.recordFailure(eq(event), eq("w-1"), any(), any(), any(Classification.class))).thenReturn(null);
 
         EventProcessor.Result result = processor.process(event, "w-1");
@@ -89,7 +90,7 @@ class EventProcessorTest {
 
     @Test
     void rejectedPermitDefersEventWithoutRunningHandler() throws Exception {
-        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.rejected("circuit open"));
+        when(circuit.acquireForEvent("orders-service", 1L, "w-1", 30L)).thenReturn(CircuitPermit.rejected("circuit open"));
 
         EventProcessor.Result result = processor.process(event, "w-1");
 
@@ -99,9 +100,33 @@ class EventProcessorTest {
     }
 
     @Test
+    void lostLeaseDuringPermitAcquisitionSkipsWithoutReleasingRow() throws Exception {
+        when(circuit.acquireForEvent("orders-service", 1L, "w-1", 30L)).thenReturn(CircuitPermit.rejected("lease lost"));
+
+        EventProcessor.Result result = processor.process(event, "w-1");
+
+        assertThat(result).isEqualTo(EventProcessor.Result.SKIPPED);
+        verify(state, never()).release(anyLong(), anyString(), anyLong());
+        verifyNoInteractions(executor);
+    }
+
+    @Test
+    void expiredLeaseBeforeDeliveryAbortsWithoutCallingHandlerAndReleasesProbe() throws Exception {
+        when(circuit.acquireForEvent("orders-service", 1L, "w-1", 30L)).thenReturn(CircuitPermit.halfOpenProbe());
+        when(state.remainingLeaseMs(1L, "w-1")).thenReturn(100L);
+
+        EventProcessor.Result result = processor.process(event, "w-1");
+
+        assertThat(result).isEqualTo(EventProcessor.Result.SKIPPED);
+        verify(circuit).releaseProbe("orders-service");
+        verifyNoInteractions(handlers);
+        verifyNoInteractions(executor);
+    }
+
+    @Test
     void localValidationFailureDoesNotAffectCircuitHealth() throws Exception {
-        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.CLOSED);
-        when(executor.execute(any(), any())).thenThrow(new PayloadValidationException("totalAmount must be positive"));
+        when(circuit.acquireForEvent("orders-service", 1L, "w-1", 30L)).thenReturn(CircuitPermit.CLOSED);
+        when(executor.execute(any(), any(), anyLong())).thenThrow(new PayloadValidationException("totalAmount must be positive"));
         when(outcomes.recordFailure(eq(event), eq("w-1"), any(), any(), any(Classification.class)))
                 .thenReturn(new FailureDecision(EventStatus.QUARANTINED, 0, 0, "INVALID_PAYLOAD", "quarantined", true));
 
@@ -115,7 +140,7 @@ class EventProcessorTest {
 
     @Test
     void unsupportedEventTypeDoesNotAffectCircuitHealth() throws Exception {
-        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.CLOSED);
+        when(circuit.acquireForEvent("orders-service", 1L, "w-1", 30L)).thenReturn(CircuitPermit.CLOSED);
         when(handlers.get("ORDER_CREATED")).thenThrow(new UnsupportedEventTypeException("ORDER_CREATED"));
         when(outcomes.recordFailure(eq(event), eq("w-1"), any(), any(), any(Classification.class)))
                 .thenReturn(new FailureDecision(EventStatus.QUARANTINED, 0, 0, "INVALID_PAYLOAD", "quarantined", true));
@@ -129,8 +154,8 @@ class EventProcessorTest {
 
     @Test
     void permanentRejectionInHalfOpenReleasesProbeWithoutCountingSuccess() throws Exception {
-        when(circuit.acquire("orders-service")).thenReturn(CircuitPermit.halfOpenProbe());
-        when(executor.execute(any(), any())).thenThrow(new DeliveryException("orders-service", 422, "invalid"));
+        when(circuit.acquireForEvent("orders-service", 1L, "w-1", 30L)).thenReturn(CircuitPermit.halfOpenProbe());
+        when(executor.execute(any(), any(), anyLong())).thenThrow(new DeliveryException("orders-service", 422, "invalid"));
         when(outcomes.recordFailure(eq(event), eq("w-1"), any(), any(), any(Classification.class)))
                 .thenReturn(new FailureDecision(EventStatus.QUARANTINED, 0, 0, "INVALID_PAYLOAD", "quarantined", true));
 

@@ -56,6 +56,10 @@ public class Destination {
     @Column(name = "updated_by", length = 64)
     private String updatedBy;
 
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     protected Destination() {
     }
 
@@ -79,6 +83,7 @@ public class Destination {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public String getUpdatedBy() { return updatedBy; }
+    public long getVersion() { return version; }
 
     public void setName(String name) { this.name = name; }
     public void setMode(DestinationMode mode) { this.mode = mode; }

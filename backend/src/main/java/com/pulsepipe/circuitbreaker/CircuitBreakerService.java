@@ -34,12 +34,64 @@ public class CircuitBreakerService {
 
     private final JdbcTemplate jdbc;
     private final PulsePipeProperties.Circuit cfg;
+    private final PulsePipeProperties.Worker workerCfg;
     private final CircuitTransitionHandler transitions;
 
     public CircuitBreakerService(JdbcTemplate jdbc, PulsePipeProperties props, CircuitTransitionHandler transitions) {
         this.jdbc = jdbc;
         this.cfg = props.circuit();
+        this.workerCfg = props.worker();
         this.transitions = transitions;
+    }
+
+    /**
+     * Atomically verifies/extends an active worker lease on {@code eventDbId} and acquires a circuit permit
+     * in a single transaction, recording {@code events.circuit_probe = TRUE} together with
+     * {@code circuit_breaker_states.half_open_in_flight + 1}.
+     *
+     * <p>Lock order: {@code events} row FIRST, then {@code circuit_breaker_states} row — matching outcome
+     * recording and lease recovery so concurrent instances cannot deadlock.
+     */
+    @Transactional
+    public CircuitPermit acquireForEvent(String destination, long eventDbId, String workerId, long leaseSeconds) {
+        int active = jdbc.update("""
+                UPDATE events
+                   SET lease_expires_at = now() + make_interval(secs => ?), circuit_probe = FALSE, updated_at = now()
+                 WHERE id = ? AND status = 'PROCESSING' AND locked_by = ? AND lease_expires_at > now()""",
+                leaseSeconds, eventDbId, workerId);
+        if (active == 0) {
+            return CircuitPermit.rejected("lease lost");
+        }
+        CircuitRow row = ensureAndLock(destination);
+        if (row.state() == CircuitState.CLOSED) {
+            return CircuitPermit.CLOSED;
+        }
+        if (row.state() == CircuitState.OPEN) {
+            int moved = jdbc.update("""
+                    UPDATE circuit_breaker_states
+                       SET state = 'HALF_OPEN', half_open_in_flight = 0, half_open_successes = 0,
+                           window_outcomes = '', window_calls = 0, window_failures = 0,
+                           last_transition_at = now(), last_transition_reason = ?
+                     WHERE destination = ? AND state = 'OPEN' AND opened_at <= now() - make_interval(secs => ?)""",
+                    "Open for " + cfg.openDurationSeconds() + "s; allowing up to " + cfg.halfOpenMaxCalls() + " probe requests",
+                    destination, cfg.openDurationSeconds());
+            if (moved == 1) {
+                transitions.onTransition(new CircuitTransition(destination, CircuitState.OPEN, CircuitState.HALF_OPEN,
+                        "open duration of " + cfg.openDurationSeconds() + "s elapsed"));
+                row = new CircuitRow(CircuitState.HALF_OPEN, row.consecutiveFailures(), 0, 0, "");
+            } else {
+                return CircuitPermit.rejected("circuit open");
+            }
+        }
+        if (row.halfOpenInFlight() < cfg.halfOpenMaxCalls()) {
+            jdbc.update("""
+                    UPDATE circuit_breaker_states
+                       SET half_open_in_flight = half_open_in_flight + 1
+                     WHERE destination = ?""", destination);
+            jdbc.update("UPDATE events SET circuit_probe = TRUE WHERE id = ?", eventDbId);
+            return CircuitPermit.halfOpenProbe();
+        }
+        return CircuitPermit.rejected("half-open probe limit reached");
     }
 
     public CircuitPermit acquire(String destination) {
@@ -167,16 +219,68 @@ public class CircuitBreakerService {
         onNeutral(destination, true);
     }
 
-    /** Periodic maintenance: promote OPEN circuits whose timeout elapsed, and free probe slots leaked by crashed workers. */
+    /**
+     * Periodic maintenance: promote OPEN circuits whose timeout elapsed, and reconcile
+     * HALF_OPEN {@code half_open_in_flight} counts against genuinely active probe leases in {@code events}
+     * without prematurely zeroing probes that are still running under a valid lease on another instance.
+     */
     public void maintain() {
         List<String> due = jdbc.queryForList("""
                 SELECT destination FROM circuit_breaker_states
                  WHERE state = 'OPEN' AND opened_at <= now() - make_interval(secs => ?)""", String.class, cfg.openDurationSeconds());
         due.forEach(this::tryHalfOpen);
+
+        List<String> halfOpenWithProbes = jdbc.queryForList("""
+                SELECT destination FROM circuit_breaker_states
+                 WHERE state = 'HALF_OPEN' AND half_open_in_flight > 0""", String.class);
+        for (String dest : halfOpenWithProbes) {
+            reconcileHalfOpenInFlight(dest);
+        }
+    }
+
+    @Transactional
+    public void reconcileHalfOpenInFlight(String destination) {
+        long staleGraceSeconds = Math.max(30L, Math.max(workerCfg.leaseSeconds() + 5L, cfg.openDurationSeconds() * 2L));
+        List<String> eligible = jdbc.queryForList("""
+                SELECT destination FROM circuit_breaker_states
+                 WHERE destination = ?
+                   AND state = 'HALF_OPEN'
+                   AND half_open_in_flight > 0
+                   AND last_transition_at < now() - make_interval(secs => ?)""",
+                String.class, destination, staleGraceSeconds);
+        if (eligible.isEmpty()) {
+            return;
+        }
+        // Clear expired probe flags on events BEFORE locking circuit_breaker_states (consistent lock order:
+        // events -> circuit_breaker_states) so LeaseRecoveryScheduler does not double-decrement reconciled slots.
         jdbc.update("""
-                UPDATE circuit_breaker_states SET half_open_in_flight = 0, last_transition_at = now()
-                 WHERE state = 'HALF_OPEN' AND half_open_in_flight > 0
-                   AND last_transition_at < now() - make_interval(secs => ?)""", Math.max(30, cfg.openDurationSeconds() * 2));
+                UPDATE events
+                   SET circuit_probe = FALSE
+                 WHERE destination = ? AND status = 'PROCESSING' AND circuit_probe = TRUE AND lease_expires_at <= now()""",
+                destination);
+        List<CircuitRow> rows = jdbc.query("""
+                SELECT state, consecutive_failures, half_open_successes, half_open_in_flight, window_outcomes
+                  FROM circuit_breaker_states
+                 WHERE destination = ?
+                   AND state = 'HALF_OPEN'
+                   AND half_open_in_flight > 0
+                   AND last_transition_at < now() - make_interval(secs => ?)
+                   FOR UPDATE""", ROW_MAPPER, destination, staleGraceSeconds);
+        if (rows.isEmpty()) {
+            return;
+        }
+        Integer activeProbes = jdbc.queryForObject("""
+                SELECT count(*) FROM events
+                 WHERE destination = ? AND status = 'PROCESSING' AND circuit_probe = TRUE AND lease_expires_at > now()""",
+                Integer.class, destination);
+        int actual = activeProbes == null ? 0 : activeProbes;
+        int recorded = rows.get(0).halfOpenInFlight();
+        if (recorded > actual) {
+            jdbc.update("""
+                    UPDATE circuit_breaker_states
+                       SET half_open_in_flight = ?, last_transition_at = now()
+                     WHERE destination = ? AND state = 'HALF_OPEN'""", actual, destination);
+        }
     }
 
     /** Administrative reset used by tests and the dashboard "force close" control. */

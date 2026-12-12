@@ -2,6 +2,7 @@ package com.pulsepipe.scheduler;
 
 import com.pulsepipe.analytics.PipelineSignal;
 import com.pulsepipe.audit.AuditService;
+import com.pulsepipe.circuitbreaker.CircuitBreakerService;
 import com.pulsepipe.entity.AttemptOutcome;
 import com.pulsepipe.entity.EventAttempt;
 import com.pulsepipe.entity.EventStatus;
@@ -30,13 +31,16 @@ public class LeaseRecoveryScheduler {
 
     private final EventStateRepository state;
     private final EventAttemptRepository attempts;
+    private final CircuitBreakerService circuitBreaker;
     private final AuditService audit;
     private final ApplicationEventPublisher publisher;
 
-    public LeaseRecoveryScheduler(EventStateRepository state, EventAttemptRepository attempts, AuditService audit,
+    public LeaseRecoveryScheduler(EventStateRepository state, EventAttemptRepository attempts,
+                                  CircuitBreakerService circuitBreaker, AuditService audit,
                                   ApplicationEventPublisher publisher) {
         this.state = state;
         this.attempts = attempts;
+        this.circuitBreaker = circuitBreaker;
         this.audit = audit;
         this.publisher = publisher;
     }
@@ -47,6 +51,10 @@ public class LeaseRecoveryScheduler {
         List<EventStateRepository.ExpiredLease> expired = state.recoverExpiredLeases(MAX_EXTRA_ATTEMPTS);
         Instant now = Instant.now();
         for (EventStateRepository.ExpiredLease lease : expired) {
+            if (lease.circuitProbe()) {
+                // Immediately release leaked HALF_OPEN probe permit inside the same recovery transaction.
+                circuitBreaker.releaseProbe(lease.destination());
+            }
             String decision = lease.newStatus() == EventStatus.DEAD_LETTER
                     ? "Lease expired repeatedly – dead-lettered to stop a possible poison message"
                     : "Processing lease expired (worker stopped or crashed) – event returned to the queue without consuming a retry";

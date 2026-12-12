@@ -81,6 +81,11 @@ public class WorkerPool implements SmartLifecycle {
                     } else if (r == EventProcessor.Result.FAILED) {
                         stats.failed();
                     }
+                    if (running && i + 1 < batch.size()) {
+                        // Extend leases only for remaining items still owned and non-expired by this worker.
+                        List<Long> remainingIds = batch.subList(i + 1, batch.size()).stream().map(ClaimedEvent::id).toList();
+                        state.renewBatchLeases(remainingIds, workerId, cfg.leaseSeconds());
+                    }
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

@@ -23,6 +23,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * (so the dashboard never shows something that was rolled back) and delivered by one dispatcher
  * thread, so slow browsers cannot stall workers. Under extreme load the bounded queue drops
  * signals (counted and reported) rather than applying back-pressure to event processing.
+ *
+ * <p><b>Multi-instance limitation:</b> Signal fan-out is local to each JVM; browser SSE clients
+ * connected to one instance receive real-time events committed on that instance while database-backed
+ * {@code /analytics/overview} metrics synchronize across instances on the periodic tick.
  */
 @Component
 public class LiveEventBroadcaster {

@@ -13,7 +13,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Cached view of configurable event types (refreshed every 30s and on change). */
+/**
+ * Cached view of configurable event types (refreshed every 30s on each JVM and on change).
+ *
+ * <p><b>Multi-instance limitation:</b> Peer instances observe schema/enablement updates within the
+ * 30s scheduled refresh interval.
+ */
 @Service
 public class EventTypeService {
     private final EventTypeRepository repository;

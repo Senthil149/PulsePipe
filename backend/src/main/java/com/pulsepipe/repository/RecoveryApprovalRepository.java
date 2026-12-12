@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.repository.query.Param;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -18,6 +19,10 @@ public interface RecoveryApprovalRepository extends JpaRepository<RecoveryApprov
     Page<RecoveryApproval> findAllByOrderByRequestedAtDesc(Pageable pageable);
 
     List<RecoveryApproval> findByDecisionIsNullAndExpiresAtBefore(Instant now);
+
+    @Query(value = "SELECT * FROM recovery_approvals WHERE decision IS NULL AND expires_at < :now ORDER BY expires_at LIMIT 200 FOR UPDATE SKIP LOCKED",
+            nativeQuery = true)
+    List<RecoveryApproval> findOverdueForUpdateSkipLocked(@Param("now") Instant now);
 
     long countByDecisionIsNull();
 

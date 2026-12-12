@@ -13,7 +13,12 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** In-memory snapshot of playbook configuration, refreshed periodically and after approved changes. */
+/**
+ * In-memory snapshot of playbook configuration, refreshed periodically and after approved changes.
+ *
+ * <p><b>Multi-instance limitation:</b> Cache refresh runs immediately on the mutating JVM and within
+ * the 15s scheduled refresh interval on peer instances.
+ */
 @Component
 public class PlaybookRegistry {
     public static final String NETWORK_TIMEOUT = "NETWORK_TIMEOUT";

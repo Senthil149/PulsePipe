@@ -9,7 +9,13 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Per-instance worker heartbeats and counters, exposed on the dashboard as worker health. */
+/**
+ * Per-JVM worker heartbeats and counters, exposed on the dashboard as worker health.
+ *
+ * <p><b>Multi-instance limitation:</b> This registry is local to each JVM process; in multi-instance
+ * deployments behind a load balancer, worker snapshots reflect only the instance serving the request.
+ * Job claiming and lease ownership are coordinated in PostgreSQL.
+ */
 @Component
 public class WorkerRegistry {
     private final Map<String, WorkerStats> workers = new ConcurrentHashMap<>();

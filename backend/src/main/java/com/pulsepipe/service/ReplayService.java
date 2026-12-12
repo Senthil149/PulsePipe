@@ -30,6 +30,12 @@ import java.util.*;
 public class ReplayService {
     private static final EnumSet<EventStatus> RETRYABLE = EnumSet.of(EventStatus.DEAD_LETTER, EventStatus.FAILED,
             EventStatus.QUARANTINED, EventStatus.RETRY_SCHEDULED);
+    /**
+     * Transaction-scoped PostgreSQL advisory lock serializing single/bulk replay approval checks
+     * across instances so concurrent requests cannot file duplicate pending bulk-replay approvals
+     * or bypass pending-approval checks before commit.
+     */
+    private static final long REPLAY_APPROVAL_LOCK_KEY = 771_234_001L;
 
     private final EventRepository events;
     private final EventStateRepository state;
@@ -60,7 +66,8 @@ public class ReplayService {
     /** Retry one event now. Allowed for operators without approval: the blast radius is a single event. */
     @Transactional
     public RecoveryDtos.OperationResult retryOne(UUID eventId, String reason, boolean replay) {
-        Event e = events.findByEventId(eventId).orElseThrow(() -> ApiException.notFound("Event"));
+        acquireReplayCoordinationLock();
+        Event e = events.findByEventIdForUpdate(eventId).orElseThrow(() -> ApiException.notFound("Event"));
         EnumSet<EventStatus> allowed = replay ? EnumSet.copyOf(EventStatus.REPLAYABLE) : RETRYABLE;
         if (!allowed.contains(e.getStatus())) {
             throw ApiException.conflict("NOT_RETRYABLE", "Event in status " + e.getStatus() + " cannot be "
@@ -94,6 +101,7 @@ public class ReplayService {
      */
     @Transactional
     public RecoveryDtos.OperationResult requestBulkReplay(RecoveryDtos.BulkReplayRequest req) {
+        acquireReplayCoordinationLock();
         List<UUID> ids = resolveTargets(req);
         if (ids.isEmpty()) {
             throw ApiException.unprocessable("NOTHING_TO_REPLAY", "No replayable events match the request", List.of());
@@ -185,5 +193,9 @@ public class ReplayService {
                  LIMIT 1
                 """, Long.class, (Object) uuids);
         return existing.stream().findFirst();
+    }
+
+    private void acquireReplayCoordinationLock() {
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(?)", Object.class, REPLAY_APPROVAL_LOCK_KEY);
     }
 }

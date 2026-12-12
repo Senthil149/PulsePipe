@@ -145,7 +145,8 @@ public class DestinationService {
 
     @Transactional
     public DestinationDtos.DestinationSecretResponse update(String code, DestinationDtos.UpdateDestinationRequest req) {
-        Destination dest = repository.findById(code)
+        // Lock destination row FOR UPDATE so concurrent endpoint edits and secret rotations across instances never lose updates.
+        Destination dest = repository.findByCodeForUpdate(code)
                 .orElseThrow(() -> ApiException.notFound("destination"));
 
         DestinationMode previousMode = dest.getMode();
@@ -222,7 +223,8 @@ public class DestinationService {
 
     @Transactional
     public DestinationDtos.RotateSecretResponse rotateSecret(String code) {
-        Destination dest = repository.findById(code)
+        // Lock destination row FOR UPDATE so a concurrent PUT cannot overwrite the newly rotated signing secret.
+        Destination dest = repository.findByCodeForUpdate(code)
                 .orElseThrow(() -> ApiException.notFound("destination"));
         if (dest.getMode() != DestinationMode.WEBHOOK) {
             throw ApiException.badRequest("NOT_WEBHOOK_DESTINATION",
@@ -296,7 +298,7 @@ public class DestinationService {
      */
     @Transactional
     public void delete(String code) {
-        Destination dest = repository.findById(code)
+        Destination dest = repository.findByCodeForUpdate(code)
                 .orElseThrow(() -> ApiException.notFound("destination"));
         Integer eventRefs = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM events WHERE destination = ?", Integer.class, code);

@@ -135,7 +135,8 @@ public class ApprovalService {
 
     @Transactional
     public int expireOverdue() {
-        List<RecoveryApproval> overdue = approvals.findByDecisionIsNullAndExpiresAtBefore(Instant.now());
+        // FOR UPDATE SKIP LOCKED lets multiple instances expire disjoint batches without double-auditing.
+        List<RecoveryApproval> overdue = approvals.findOverdueForUpdateSkipLocked(Instant.now());
         overdue.forEach(this::expire);
         return overdue.size();
     }

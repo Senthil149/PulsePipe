@@ -75,7 +75,7 @@ class DestinationServiceTest {
     @Test
     void rejectsWebhookActivationOrRotationWithoutMasterKey() {
         Destination simulated = new Destination("billing-hook", "Billing", DestinationMode.SIMULATED);
-        when(repository.findById("billing-hook")).thenReturn(Optional.of(simulated));
+        when(repository.findByCodeForUpdate("billing-hook")).thenReturn(Optional.of(simulated));
 
         var updateReq = new DestinationDtos.UpdateDestinationRequest(
                 "Billing Webhook", DestinationMode.WEBHOOK, "https://hooks.example.com/events",
@@ -88,7 +88,7 @@ class DestinationServiceTest {
         Destination webhook = new Destination("billing-hook", "Billing", DestinationMode.WEBHOOK);
         webhook.setEndpointUrl("https://hooks.example.com/events");
         webhook.setSigningSecretEnc("existing-ciphertext");
-        when(repository.findById("billing-hook")).thenReturn(Optional.of(webhook));
+        when(repository.findByCodeForUpdate("billing-hook")).thenReturn(Optional.of(webhook));
 
         assertThatThrownBy(() -> service.rotateSecret("billing-hook"))
                 .isInstanceOf(ApiException.class)
@@ -98,7 +98,7 @@ class DestinationServiceTest {
     @Test
     void preventsDeletionWhenDestinationHasEventsOrEventTypes() {
         Destination dest = new Destination("orders-service", "Orders", DestinationMode.SIMULATED);
-        when(repository.findById("orders-service")).thenReturn(Optional.of(dest));
+        when(repository.findByCodeForUpdate("orders-service")).thenReturn(Optional.of(dest));
         when(jdbc.queryForObject(anyString(), eq(Integer.class), eq("orders-service")))
                 .thenReturn(3, 1);
 
