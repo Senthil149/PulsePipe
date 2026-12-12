@@ -1,6 +1,7 @@
 package com.pulsepipe.security;
 
 import com.pulsepipe.config.PulsePipeProperties;
+import com.pulsepipe.monitoring.PulsePipeMetrics;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,9 +19,15 @@ public class RequestGuardFilter extends OncePerRequestFilter {
     private final PulsePipeProperties props;
     private final TokenBucketRateLimiter ingestLimiter;
     private final TokenBucketRateLimiter loginLimiter;
+    private final PulsePipeMetrics metrics;
 
     public RequestGuardFilter(PulsePipeProperties props) {
+        this(props, null);
+    }
+
+    public RequestGuardFilter(PulsePipeProperties props, PulsePipeMetrics metrics) {
         this.props = props;
+        this.metrics = metrics;
         this.ingestLimiter = new TokenBucketRateLimiter(props.rateLimit().ingestBurst(), props.rateLimit().ingestPerSecond());
         this.loginLimiter = new TokenBucketRateLimiter(props.rateLimit().loginPerMinute(), props.rateLimit().loginPerMinute() / 60d);
     }
@@ -37,6 +44,7 @@ public class RequestGuardFilter extends OncePerRequestFilter {
                 return;
             }
             if (props.rateLimit().enabled() && !ingestLimiter.tryAcquire("ingest:" + CurrentActor.name(), 1)) {
+                recordRateLimitMetric("events");
                 response.setHeader("Retry-After", "1");
                 reject(response, 429, "RATE_LIMITED", "Ingestion rate limit exceeded");
                 return;
@@ -44,6 +52,7 @@ public class RequestGuardFilter extends OncePerRequestFilter {
         }
         if (post && path.equals("/api/v1/auth/login") && props.rateLimit().enabled()
                 && !loginLimiter.tryAcquire("login:" + request.getRemoteAddr(), 1)) {
+            recordRateLimitMetric("login");
             response.setHeader("Retry-After", "60");
             reject(response, 429, "RATE_LIMITED", "Too many login attempts; try again later");
             return;
@@ -54,6 +63,15 @@ public class RequestGuardFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    private void recordRateLimitMetric(String endpoint) {
+        if (metrics == null) return;
+        try {
+            metrics.recordRateLimitRejected(endpoint);
+        } catch (RuntimeException ignored) {
+            // Protect request guard filter from metric recording errors
+        }
     }
 
     private static long length(HttpServletRequest request) {

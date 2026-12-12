@@ -6,6 +6,7 @@ import com.pulsepipe.config.PulsePipeProperties;
 import com.pulsepipe.entity.ActionMode;
 import com.pulsepipe.entity.CircuitState;
 import com.pulsepipe.entity.RecoveryActionStatus;
+import com.pulsepipe.monitoring.PulsePipeMetrics;
 import com.pulsepipe.recovery.IncidentService;
 import com.pulsepipe.recovery.PlaybookEngine;
 import com.pulsepipe.recovery.PlaybookRegistry;
@@ -13,7 +14,9 @@ import com.pulsepipe.recovery.RecoveryActionService;
 import com.pulsepipe.repository.EventStateRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,10 +39,18 @@ public class CircuitTransitionHandler {
     private final AuditService audit;
     private final ApplicationEventPublisher publisher;
     private final PulsePipeProperties props;
+    private final PulsePipeMetrics metrics;
 
     public CircuitTransitionHandler(RecoveryActionService actions, IncidentService incidents, EventStateRepository events,
                                     PlaybookEngine engine, AuditService audit, ApplicationEventPublisher publisher,
                                     PulsePipeProperties props) {
+        this(actions, incidents, events, engine, audit, publisher, props, null);
+    }
+
+    @Autowired
+    public CircuitTransitionHandler(RecoveryActionService actions, IncidentService incidents, EventStateRepository events,
+                                    PlaybookEngine engine, AuditService audit, ApplicationEventPublisher publisher,
+                                    PulsePipeProperties props, @Nullable PulsePipeMetrics metrics) {
         this.actions = actions;
         this.incidents = incidents;
         this.events = events;
@@ -47,11 +58,15 @@ public class CircuitTransitionHandler {
         this.audit = audit;
         this.publisher = publisher;
         this.props = props;
+        this.metrics = metrics;
     }
 
     @Transactional
     public void onTransition(CircuitTransition t) {
         log.info("Circuit {}: {} -> {} ({})", t.destination(), t.from(), t.to(), t.reason());
+        if (metrics != null) {
+            metrics.recordAfterCommit(() -> metrics.recordCircuitTransition(t.destination(), t.from(), t.to()));
+        }
         audit.record(ACTOR, "CIRCUIT_" + t.to(), "Circuit", t.destination(),
                 Map.of("from", t.from().name(), "to", t.to().name(), "reason", t.reason()));
         publisher.publishEvent(PipelineSignal.system("CIRCUIT", t.destination(),

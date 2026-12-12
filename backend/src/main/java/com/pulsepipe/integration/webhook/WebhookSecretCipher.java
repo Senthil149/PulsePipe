@@ -53,6 +53,22 @@ public class WebhookSecretCipher {
         }
     }
 
+    /**
+     * Checks whether the given encrypted secret authenticates and decrypts under the configured master
+     * key without returning or logging any secret material.
+     */
+    public boolean canDecrypt(String encoded) {
+        if (encoded == null || encoded.isBlank()) {
+            return false;
+        }
+        try {
+            String plain = decrypt(encoded);
+            return plain != null && !plain.isEmpty();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     public String encrypt(String plaintext) {
         if (plaintext == null || plaintext.isEmpty()) {
             throw new IllegalArgumentException("Secret plaintext must not be empty");

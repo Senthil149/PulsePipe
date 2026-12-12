@@ -117,6 +117,9 @@ public class ApprovalService {
 
     private RecoveryApproval lockPending(long id) {
         RecoveryApproval approval = approvals.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("Approval request"));
+        if (approval.getDecision() == ApprovalDecision.EXPIRED) {
+            throw ApiException.conflict("APPROVAL_EXPIRED", "This request expired at " + approval.getExpiresAt());
+        }
         if (!approval.isPending()) {
             throw ApiException.conflict("ALREADY_DECIDED", "This request was already " + approval.getDecision());
         }

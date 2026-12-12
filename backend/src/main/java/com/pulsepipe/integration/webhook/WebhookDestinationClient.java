@@ -7,6 +7,7 @@ import com.pulsepipe.dto.DestinationDtos;
 import com.pulsepipe.entity.Destination;
 import com.pulsepipe.entity.DestinationMode;
 import com.pulsepipe.integration.*;
+import com.pulsepipe.monitoring.PulsePipeMetrics;
 import com.pulsepipe.repository.DestinationRepository;
 import com.pulsepipe.util.Jsons;
 import com.pulsepipe.util.Text;
@@ -25,6 +26,8 @@ import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.util.Timeout;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -60,6 +63,7 @@ public class WebhookDestinationClient implements DestinationClient {
     private final WebhookSecretCipher cipher;
     private final WebhookSigner signer;
     private final PulsePipeProperties props;
+    private final PulsePipeMetrics metrics;
     private final CloseableHttpClient httpClient;
 
     public WebhookDestinationClient(DestinationRepository destinations,
@@ -67,11 +71,22 @@ public class WebhookDestinationClient implements DestinationClient {
                                     WebhookSecretCipher cipher,
                                     WebhookSigner signer,
                                     PulsePipeProperties props) {
+        this(destinations, urlValidator, cipher, signer, props, null);
+    }
+
+    @Autowired
+    public WebhookDestinationClient(DestinationRepository destinations,
+                                    WebhookUrlValidator urlValidator,
+                                    WebhookSecretCipher cipher,
+                                    WebhookSigner signer,
+                                    PulsePipeProperties props,
+                                    @Nullable PulsePipeMetrics metrics) {
         this.destinations = destinations;
         this.urlValidator = urlValidator;
         this.cipher = cipher;
         this.signer = signer;
         this.props = props;
+        this.metrics = metrics;
 
         DnsResolver pinningResolver = new DnsResolver() {
             @Override
@@ -118,7 +133,7 @@ public class WebhookDestinationClient implements DestinationClient {
         if (dest.getMode() != DestinationMode.WEBHOOK) {
             throw new DeliveryException(dest.getCode(), 400, "Destination '" + dest.getCode() + "' is not configured for WEBHOOK mode");
         }
-        return executeWebhookRequest(dest, request);
+        return executeWebhookRequest(dest, request, true);
     }
 
     /**
@@ -134,7 +149,7 @@ public class WebhookDestinationClient implements DestinationClient {
                 .put("message", "PulsePipe webhook connectivity test");
         DeliveryRequest ping = new DeliveryRequest(dest.getCode(), UUID.randomUUID(), "PULSEPIPE_TEST", 1, pingPayload);
         try {
-            DeliveryResult result = executeWebhookRequest(dest, ping);
+            DeliveryResult result = executeWebhookRequest(dest, ping, false);
             long durationMs = (System.nanoTime() - startNs) / 1_000_000L;
             return new DestinationDtos.WebhookTestResponse(
                     dest.getCode(), true, result.statusCode(), durationMs, sanitize(result.message(), 300));
@@ -152,7 +167,7 @@ public class WebhookDestinationClient implements DestinationClient {
         }
     }
 
-    private DeliveryResult executeWebhookRequest(Destination dest, DeliveryRequest request) {
+    private DeliveryResult executeWebhookRequest(Destination dest, DeliveryRequest request, boolean recordMetrics) {
         final WebhookUrlValidator.ValidatedTarget target;
         try {
             target = urlValidator.validate(dest.getEndpointUrl());
@@ -204,6 +219,9 @@ public class WebhookDestinationClient implements DestinationClient {
         try {
             return httpClient.execute(post, response -> {
                 int status = response.getCode();
+                if (recordMetrics) {
+                    recordHttpStatusMetric(dest.getCode(), status);
+                }
                 String snippet = readBoundedSnippet(response.getEntity(), props.webhook().maxResponseBytes());
                 if (status >= 200 && status < 300) {
                     return new DeliveryResult(status,
@@ -220,22 +238,36 @@ public class WebhookDestinationClient implements DestinationClient {
         } catch (DeliveryException e) {
             throw e;
         } catch (UnsafeWebhookTargetException e) {
+            if (recordMetrics && metrics != null) metrics.recordWebhookHttpResponse(dest.getCode(), "policy_blocked");
             throw new DeliveryException(dest.getCode(), 400, "Webhook target blocked by SSRF policy: " + e.getMessage());
         } catch (SocketTimeoutException e) {
+            if (recordMetrics && metrics != null) metrics.recordWebhookHttpResponse(dest.getCode(), "timeout");
             throw new DeliveryTimeoutException("Webhook request to " + dest.getCode() + " timed out after " + effectiveTimeoutMs + "ms");
         } catch (InterruptedIOException e) {
             post.abort();
             if (Thread.currentThread().isInterrupted()) {
+                if (recordMetrics && metrics != null) metrics.recordWebhookHttpResponse(dest.getCode(), "timeout");
                 throw new DeliveryTimeoutException("Webhook delivery to " + dest.getCode() + " interrupted on timeout");
             }
+            if (recordMetrics && metrics != null) metrics.recordWebhookHttpResponse(dest.getCode(), "connection_error");
             throw new DestinationConnectionException("Webhook I/O interrupted for " + dest.getCode());
         } catch (IOException e) {
+            if (recordMetrics && metrics != null) metrics.recordWebhookHttpResponse(dest.getCode(), "connection_error");
             throw new DestinationConnectionException("Webhook connection failed for " + dest.getCode() + ": " + e.getClass().getSimpleName());
         } finally {
             if (Thread.currentThread().isInterrupted()) {
                 post.abort();
             }
         }
+    }
+
+    private void recordHttpStatusMetric(String destination, int status) {
+        if (metrics == null) return;
+        String cls = status >= 200 && status < 300 ? "2xx"
+                : status >= 300 && status < 400 ? "3xx"
+                : status >= 400 && status < 500 ? "4xx"
+                : status >= 500 ? "5xx" : "other";
+        metrics.recordWebhookHttpResponse(destination, cls);
     }
 
     long computeEffectiveTimeoutMs(int configuredTimeoutMs) {

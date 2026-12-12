@@ -63,4 +63,32 @@ class ApprovalLifecycleIntegrationTest extends AbstractIntegrationTest {
         assertThat(call(HttpMethod.POST, "/api/v1/approvals/" + pending.get(0).get("id").asLong() + "/reject", "viewer",
                 Map.of("comment", "no")).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
+
+    @Test
+    void preExpiredBySchedulerStillReturnsApprovalExpiredOnApproveAndReject() {
+        long approveId = call(HttpMethod.PUT, "/api/v1/recovery/playbooks/DESTINATION_RECOVERED", "operator",
+                Map.of("cooldownSeconds", 6, "reason", "scheduler-race-approve"))
+                .getBody().get("approvalId").asLong();
+        long rejectId = call(HttpMethod.PUT, "/api/v1/recovery/playbooks/NETWORK_TIMEOUT", "operator",
+                Map.of("enabled", false, "reason", "scheduler-race-reject"))
+                .getBody().get("approvalId").asLong();
+
+        jdbc.update("UPDATE recovery_approvals SET expires_at = now() - interval '1 minute' WHERE id IN (?, ?)",
+                approveId, rejectId);
+        assertThat(approvals.expireOverdue()).isEqualTo(2);
+
+        ResponseEntity<JsonNode> lateApprove = call(HttpMethod.POST, "/api/v1/approvals/" + approveId + "/approve",
+                "admin", Map.of());
+        assertThat(lateApprove.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(lateApprove.getBody().get("code").asText()).isEqualTo("APPROVAL_EXPIRED");
+
+        ResponseEntity<JsonNode> lateReject = call(HttpMethod.POST, "/api/v1/approvals/" + rejectId + "/reject",
+                "admin", Map.of("comment", "too late"));
+        assertThat(lateReject.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(lateReject.getBody().get("code").asText()).isEqualTo("APPROVAL_EXPIRED");
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM audit_logs WHERE action = 'APPROVAL_EXPIRED' AND entity_id IN (?, ?)",
+                Integer.class, String.valueOf(approveId), String.valueOf(rejectId))).isEqualTo(2);
+    }
 }

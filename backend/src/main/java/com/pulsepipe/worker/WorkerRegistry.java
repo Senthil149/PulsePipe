@@ -21,7 +21,12 @@ public class WorkerRegistry {
     private final Map<String, WorkerStats> workers = new ConcurrentHashMap<>();
 
     public WorkerStats register(String workerId) {
-        return workers.computeIfAbsent(workerId, WorkerStats::new);
+        WorkerStats stats = workers.computeIfAbsent(workerId, WorkerStats::new);
+        if ("STOPPED".equals(stats.state)) {
+            stats.state = "STARTING";
+            stats.lastHeartbeat = Instant.now();
+        }
+        return stats;
     }
 
     public void unregister(String workerId) {

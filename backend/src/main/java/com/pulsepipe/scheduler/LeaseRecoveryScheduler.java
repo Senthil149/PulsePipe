@@ -6,11 +6,14 @@ import com.pulsepipe.circuitbreaker.CircuitBreakerService;
 import com.pulsepipe.entity.AttemptOutcome;
 import com.pulsepipe.entity.EventAttempt;
 import com.pulsepipe.entity.EventStatus;
+import com.pulsepipe.monitoring.PulsePipeMetrics;
 import com.pulsepipe.repository.EventAttemptRepository;
 import com.pulsepipe.repository.EventStateRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.lang.Nullable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,15 +37,25 @@ public class LeaseRecoveryScheduler {
     private final CircuitBreakerService circuitBreaker;
     private final AuditService audit;
     private final ApplicationEventPublisher publisher;
+    private final PulsePipeMetrics metrics;
 
     public LeaseRecoveryScheduler(EventStateRepository state, EventAttemptRepository attempts,
                                   CircuitBreakerService circuitBreaker, AuditService audit,
                                   ApplicationEventPublisher publisher) {
+        this(state, attempts, circuitBreaker, audit, publisher, null);
+    }
+
+    @Autowired
+    public LeaseRecoveryScheduler(EventStateRepository state, EventAttemptRepository attempts,
+                                  CircuitBreakerService circuitBreaker, AuditService audit,
+                                  ApplicationEventPublisher publisher,
+                                  @Nullable PulsePipeMetrics metrics) {
         this.state = state;
         this.attempts = attempts;
         this.circuitBreaker = circuitBreaker;
         this.audit = audit;
         this.publisher = publisher;
+        this.metrics = metrics;
     }
 
     @Scheduled(fixedDelayString = "${pulsepipe.worker.lease-recovery-interval-ms:5000}", initialDelay = 1000)
@@ -66,6 +79,17 @@ public class LeaseRecoveryScheduler {
                     Map.of("attempt", lease.attemptNumber(), "newStatus", lease.newStatus().name()));
             publisher.publishEvent(PipelineSignal.event(lease.newStatus() == EventStatus.DEAD_LETTER ? "DEAD_LETTER" : "REPLAY_QUEUED",
                     lease.eventId(), lease.eventType(), lease.destination(), lease.newStatus().name(), decision));
+        }
+        if (metrics != null && !expired.isEmpty()) {
+            List<EventStateRepository.ExpiredLease> recoveredSnapshot = List.copyOf(expired);
+            metrics.recordAfterCommit(() -> {
+                for (EventStateRepository.ExpiredLease lease : recoveredSnapshot) {
+                    metrics.recordLeaseExpired(lease.destination());
+                    if (lease.newStatus() == EventStatus.DEAD_LETTER) {
+                        metrics.recordDlqEntered(lease.destination(), EventStatus.DEAD_LETTER);
+                    }
+                }
+            });
         }
         if (!expired.isEmpty()) {
             log.warn("Recovered {} event(s) with expired processing leases", expired.size());

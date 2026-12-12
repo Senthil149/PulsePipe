@@ -1,7 +1,9 @@
 package com.pulsepipe.security;
 
 import com.pulsepipe.config.PulsePipeProperties;
+import com.pulsepipe.monitoring.PulsePipeMetrics;
 import com.pulsepipe.service.ApiKeyService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -39,7 +41,8 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService, ApiKeyService apiKeyService,
-                                                   PulsePipeProperties props) throws Exception {
+                                                   PulsePipeProperties props,
+                                                   @Autowired(required = false) PulsePipeMetrics metrics) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable) // stateless bearer/API-key auth, no cookies
                 .cors(c -> c.configurationSource(corsConfigurationSource(props)))
@@ -56,6 +59,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/v1/auth/login", "/actuator/health/**", "/actuator/info",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error").permitAll()
+                        .requestMatchers("/actuator/prometheus", "/actuator/prometheus/**", "/actuator/metrics", "/actuator/metrics/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/events", "/api/v1/events/batch")
                         .hasAnyRole("INGEST", "OPERATOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/*")
@@ -64,7 +68,7 @@ public class SecurityConfig {
                         .anyRequest().denyAll())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new ApiKeyAuthenticationFilter(apiKeyService), JwtAuthenticationFilter.class)
-                .addFilterAfter(new RequestGuardFilter(props), BasicAuthenticationFilter.class);
+                .addFilterAfter(new RequestGuardFilter(props, metrics), BasicAuthenticationFilter.class);
         return http.build();
     }
 

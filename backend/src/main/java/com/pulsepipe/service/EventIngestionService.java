@@ -6,13 +6,16 @@ import com.pulsepipe.config.PulsePipeProperties;
 import com.pulsepipe.dto.EventDtos;
 import com.pulsepipe.entity.EventType;
 import com.pulsepipe.exception.ApiException;
+import com.pulsepipe.monitoring.PulsePipeMetrics;
 import com.pulsepipe.security.AuthPrincipal;
 import com.pulsepipe.util.Hashing;
 import com.pulsepipe.util.Jsons;
 import com.pulsepipe.worker.WorkSignal;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -49,21 +52,35 @@ public class EventIngestionService {
     private final PulsePipeProperties props;
     private final ApplicationEventPublisher publisher;
     private final WorkSignal workSignal;
+    private final PulsePipeMetrics metrics;
 
     public EventIngestionService(JdbcTemplate jdbc, EventTypeService eventTypes, PulsePipeProperties props,
                                  ApplicationEventPublisher publisher, WorkSignal workSignal) {
+        this(jdbc, eventTypes, props, publisher, workSignal, null);
+    }
+
+    @Autowired
+    public EventIngestionService(JdbcTemplate jdbc, EventTypeService eventTypes, PulsePipeProperties props,
+                                 ApplicationEventPublisher publisher, WorkSignal workSignal,
+                                 @Nullable PulsePipeMetrics metrics) {
         this.jdbc = jdbc;
         this.eventTypes = eventTypes;
         this.props = props;
         this.publisher = publisher;
         this.workSignal = workSignal;
+        this.metrics = metrics;
     }
 
     @Transactional
     public EventDtos.EventAcceptedResponse ingest(EventDtos.EventRequest request, AuthPrincipal principal, String source) {
         Outcome outcome = ingestOne(request, principal, source);
         if (outcome.error != null) {
+            if (metrics != null) metrics.recordIngestion("rejected");
             throw outcome.error;
+        }
+        if (metrics != null) {
+            final boolean duplicate = outcome.response.duplicate();
+            metrics.recordAfterCommit(() -> metrics.recordIngestion(duplicate ? "duplicate" : "accepted"));
         }
         wakeWorkersAfterCommit();
         return outcome.response;
@@ -72,6 +89,7 @@ public class EventIngestionService {
     @Transactional
     public EventDtos.BatchResponse ingestBatch(List<EventDtos.EventRequest> requests, AuthPrincipal principal, String source) {
         if (requests.size() > props.ingestion().maxBatchSize()) {
+            if (metrics != null) metrics.recordIngestion("rejected");
             throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "BATCH_TOO_LARGE",
                     "A batch may contain at most " + props.ingestion().maxBatchSize() + " events");
         }
@@ -81,6 +99,7 @@ public class EventIngestionService {
             Outcome o = ingestOne(requests.get(i), principal, source);
             if (o.error != null) {
                 rejected++;
+                if (metrics != null) metrics.recordIngestion("rejected");
                 results.add(new EventDtos.BatchItemResult(i, "REJECTED", null, false, o.error.getCode(),
                         o.error.getDetails().isEmpty() ? List.of(o.error.getMessage()) : o.error.getDetails()));
             } else if (o.response.duplicate()) {
@@ -90,6 +109,18 @@ public class EventIngestionService {
                 accepted++;
                 results.add(new EventDtos.BatchItemResult(i, "ACCEPTED", o.response.eventId(), false, null, List.of()));
             }
+        }
+        if (metrics != null && (accepted > 0 || duplicates > 0)) {
+            final int committedAccepted = accepted;
+            final int committedDuplicates = duplicates;
+            metrics.recordAfterCommit(() -> {
+                for (int i = 0; i < committedAccepted; i++) {
+                    metrics.recordIngestion("accepted");
+                }
+                for (int i = 0; i < committedDuplicates; i++) {
+                    metrics.recordIngestion("duplicate");
+                }
+            });
         }
         if (accepted > 0) {
             wakeWorkersAfterCommit();

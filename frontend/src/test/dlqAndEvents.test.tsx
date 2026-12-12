@@ -69,6 +69,7 @@ describe('DLQ, Events, and Attempts pages', () => {
   })
 
   it('triggers single replay and requests bulk replay with active filters from DlqPage', async () => {
+    const user = userEvent.setup({ delay: null })
     const dlqPage: Page<EventSummary> = { items: [sampleEvent], page: 0, size: 25, totalItems: 1, totalPages: 1 }
     get.mockImplementation((url: string) => {
       if (url === '/event-types') {
@@ -81,12 +82,12 @@ describe('DLQ, Events, and Attempts pages', () => {
     wrap(<DlqPage />, '/dlq?destination=notifications-service&failureCode=SERVER_ERROR')
 
     expect(await screen.findByText('aaaaaaaa')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Replay' }))
+    await user.click(screen.getByRole('button', { name: 'Replay' }))
     await waitFor(() => expect(post).toHaveBeenCalledWith('/dlq/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/replay', { reason: 'Replayed from the DLQ view' }))
 
-    await userEvent.click(screen.getByRole('button', { name: /Request bulk replay/i }))
-    await userEvent.type(screen.getByLabelText('Reason'), 'Gateway back online')
-    await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }))
+    await user.click(screen.getByRole('button', { name: /Request bulk replay/i }))
+    await user.type(screen.getByLabelText('Reason'), 'Gateway back online')
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }))
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith('/dlq/bulk-replay', {
         status: 'DEAD_LETTER,FAILED,QUARANTINED',

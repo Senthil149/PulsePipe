@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +30,7 @@ public class WorkerPool implements SmartLifecycle {
     private final String instanceId = UUID.randomUUID().toString().substring(0, 8);
     private final List<Thread> threads = new ArrayList<>();
     private volatile boolean running;
+    private volatile Instant startedAt;
 
     public WorkerPool(PulsePipeProperties props, EventProcessor processor,
                       com.pulsepipe.repository.EventStateRepository state, WorkerRegistry registry, WorkSignal signal) {
@@ -46,6 +48,7 @@ public class WorkerPool implements SmartLifecycle {
             log.info("Event workers {}", cfg.enabled() ? "already running" : "disabled by configuration");
             return;
         }
+        startedAt = Instant.now();
         running = true;
         for (int i = 1; i <= cfg.count(); i++) {
             String workerId = "worker-" + instanceId + "-" + i;
@@ -101,6 +104,7 @@ public class WorkerPool implements SmartLifecycle {
     @Override
     public synchronized void stop() {
         running = false;
+        startedAt = null;
         signal.notifyWork();
         for (Thread t : threads) {
             try {
@@ -126,6 +130,10 @@ public class WorkerPool implements SmartLifecycle {
 
     public String instanceId() {
         return instanceId;
+    }
+
+    public Instant getStartedAt() {
+        return startedAt;
     }
 
     private static void sleepQuietly(long ms) {

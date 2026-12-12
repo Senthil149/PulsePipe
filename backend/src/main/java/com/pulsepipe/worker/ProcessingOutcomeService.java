@@ -3,13 +3,16 @@ package com.pulsepipe.worker;
 import com.pulsepipe.analytics.PipelineSignal;
 import com.pulsepipe.audit.AuditService;
 import com.pulsepipe.entity.*;
+import com.pulsepipe.monitoring.PulsePipeMetrics;
 import com.pulsepipe.recovery.*;
 import com.pulsepipe.repository.EventAttemptRepository;
 import com.pulsepipe.repository.EventStateRepository;
 import com.pulsepipe.util.Text;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,10 +34,19 @@ public class ProcessingOutcomeService {
     private final IncidentService incidents;
     private final ApplicationEventPublisher publisher;
     private final AuditService audit;
+    private final PulsePipeMetrics metrics;
 
     public ProcessingOutcomeService(EventStateRepository state, EventAttemptRepository attempts, PlaybookEngine engine,
                                     RecoveryActionService actions, IncidentService incidents,
                                     ApplicationEventPublisher publisher, AuditService audit) {
+        this(state, attempts, engine, actions, incidents, publisher, audit, null);
+    }
+
+    @Autowired
+    public ProcessingOutcomeService(EventStateRepository state, EventAttemptRepository attempts, PlaybookEngine engine,
+                                    RecoveryActionService actions, IncidentService incidents,
+                                    ApplicationEventPublisher publisher, AuditService audit,
+                                    @Nullable PulsePipeMetrics metrics) {
         this.state = state;
         this.attempts = attempts;
         this.engine = engine;
@@ -42,6 +54,7 @@ public class ProcessingOutcomeService {
         this.incidents = incidents;
         this.publisher = publisher;
         this.audit = audit;
+        this.metrics = metrics;
     }
 
     @Transactional
@@ -72,7 +85,14 @@ public class ProcessingOutcomeService {
         attempts.save(new EventAttempt(e.id(), e.attemptNumber(), e.attemptType(), workerId, started, finished,
                 AttemptOutcome.FAILURE).failure(c.category(), c.code(), Text.truncate(c.errorMessage(), 2000), c.reason(), d.explanation()));
 
-        if (d.newStatus() != EventStatus.RETRY_SCHEDULED) {
+        if (d.newStatus() == EventStatus.RETRY_SCHEDULED) {
+            if (metrics != null) {
+                metrics.recordAfterCommit(() -> metrics.recordRetryScheduled(e.destination()));
+            }
+        } else {
+            if (metrics != null) {
+                metrics.recordAfterCommit(() -> metrics.recordDlqEntered(e.destination(), d.newStatus()));
+            }
             Long incidentId = d.openIncident()
                     ? incidents.recordEventFailure(e.destination(), e.eventType(), c, d.newStatus().name())
                     : null;

@@ -40,12 +40,22 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus,metrics
   endpoint:
     health:
       probes:
         enabled: true
       show-details: never
+      status:
+        order: down,out-of-service,degraded,unknown,up
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,workerPool,leaseBacklog,webhookCrypto
+  metrics:
+    tags:
+      application: pulsepipe
 
 springdoc:
   api-docs:

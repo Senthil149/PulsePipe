@@ -2,8 +2,11 @@ package com.pulsepipe.circuitbreaker;
 
 import com.pulsepipe.config.PulsePipeProperties;
 import com.pulsepipe.entity.CircuitState;
+import com.pulsepipe.monitoring.PulsePipeMetrics;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,12 +39,20 @@ public class CircuitBreakerService {
     private final PulsePipeProperties.Circuit cfg;
     private final PulsePipeProperties.Worker workerCfg;
     private final CircuitTransitionHandler transitions;
+    private final PulsePipeMetrics metrics;
 
     public CircuitBreakerService(JdbcTemplate jdbc, PulsePipeProperties props, CircuitTransitionHandler transitions) {
+        this(jdbc, props, transitions, null);
+    }
+
+    @Autowired
+    public CircuitBreakerService(JdbcTemplate jdbc, PulsePipeProperties props, CircuitTransitionHandler transitions,
+                                 @Nullable PulsePipeMetrics metrics) {
         this.jdbc = jdbc;
         this.cfg = props.circuit();
         this.workerCfg = props.worker();
         this.transitions = transitions;
+        this.metrics = metrics;
     }
 
     /**
@@ -150,6 +161,7 @@ public class CircuitBreakerService {
             return;
         }
         if (row.state() == CircuitState.HALF_OPEN && probe) {
+            if (metrics != null) metrics.recordAfterCommit(() -> metrics.recordCircuitProbe(destination, "success"));
             int nextSuccesses = row.halfOpenSuccesses() + 1;
             if (nextSuccesses >= cfg.halfOpenSuccessThreshold()) {
                 String reason = nextSuccesses + " consecutive successful probe(s)";
@@ -182,6 +194,7 @@ public class CircuitBreakerService {
             return;
         }
         if (row.state() == CircuitState.HALF_OPEN && probe) {
+            if (metrics != null) metrics.recordAfterCommit(() -> metrics.recordCircuitProbe(destination, "failure"));
             String reason = "half-open probe failed: " + truncate(error);
             jdbc.update("""
                     UPDATE circuit_breaker_states
@@ -206,6 +219,7 @@ public class CircuitBreakerService {
         }
         CircuitRow row = ensureAndLock(destination);
         if (row.state() == CircuitState.HALF_OPEN) {
+            if (metrics != null) metrics.recordAfterCommit(() -> metrics.recordCircuitProbe(destination, "neutral"));
             jdbc.update("""
                     UPDATE circuit_breaker_states
                        SET half_open_in_flight = GREATEST(half_open_in_flight - 1, 0)
@@ -216,7 +230,14 @@ public class CircuitBreakerService {
     /** Returns a probe permit that was granted but never used (e.g. the worker lost its lease). */
     @Transactional
     public void releaseProbe(String destination) {
-        onNeutral(destination, true);
+        CircuitRow row = ensureAndLock(destination);
+        if (row.state() == CircuitState.HALF_OPEN) {
+            if (metrics != null) metrics.recordAfterCommit(() -> metrics.recordCircuitProbe(destination, "released"));
+            jdbc.update("""
+                    UPDATE circuit_breaker_states
+                       SET half_open_in_flight = GREATEST(half_open_in_flight - 1, 0)
+                     WHERE destination = ?""", destination);
+        }
     }
 
     /**

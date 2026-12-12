@@ -97,8 +97,10 @@ describe('DestinationsPage', () => {
     put.mockReset()
     sessionStorage.clear()
     localStorage.clear()
-    Object.assign(navigator, {
-      clipboard: {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      writable: true,
+      value: {
         writeText: vi.fn().mockResolvedValue(undefined),
       },
     })
@@ -134,29 +136,30 @@ describe('DestinationsPage', () => {
   })
 
   it('filters destinations by search query, mode, and enabled status', async () => {
+    const user = userEvent.setup({ delay: null })
     get.mockResolvedValue({ data: [webhookDest, simulatedDest] })
     renderDestinations('VIEWER')
 
     await waitFor(() => expect(screen.getByText('Billing Webhook')).toBeInTheDocument())
     expect(screen.getByText('Payments Gateway')).toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText('Filter by mode'), 'WEBHOOK')
+    await user.selectOptions(screen.getByLabelText('Filter by mode'), 'WEBHOOK')
     expect(screen.getByText('Billing Webhook')).toBeInTheDocument()
     expect(screen.queryByText('Payments Gateway')).not.toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText('Filter by mode'), 'ALL')
-    await userEvent.selectOptions(screen.getByLabelText('Filter by status'), 'DISABLED')
+    await user.selectOptions(screen.getByLabelText('Filter by mode'), 'ALL')
+    await user.selectOptions(screen.getByLabelText('Filter by status'), 'DISABLED')
     expect(screen.queryByText('Billing Webhook')).not.toBeInTheDocument()
     expect(screen.getByText('Payments Gateway')).toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText('Filter by status'), 'ALL')
-    await userEvent.type(screen.getByLabelText('Search destinations'), 'hooks.example.com')
+    await user.selectOptions(screen.getByLabelText('Filter by status'), 'ALL')
+    await user.type(screen.getByLabelText('Search destinations'), 'hooks.example.com')
     expect(screen.getByText('Billing Webhook')).toBeInTheDocument()
     expect(screen.queryByText('Payments Gateway')).not.toBeInTheDocument()
 
-    await userEvent.type(screen.getByLabelText('Search destinations'), '-nomatch')
+    await user.type(screen.getByLabelText('Search destinations'), '-nomatch')
     expect(screen.getByText('No destinations match your filters')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }))
     expect(screen.getByText('Billing Webhook')).toBeInTheDocument()
     expect(screen.getByText('Payments Gateway')).toBeInTheDocument()
   })
@@ -177,6 +180,8 @@ describe('DestinationsPage', () => {
   })
 
   it('validates create form, prevents restricted headers, reveals secret once with copy & discard guard, and never leaks secret to storage', async () => {
+    const user = userEvent.setup({ delay: null })
+    const writeTextSpy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
     get.mockResolvedValue({ data: [] })
     const secret = 'whsec_test_plaintext_secret_987654321'
     post.mockResolvedValueOnce({
@@ -190,30 +195,30 @@ describe('DestinationsPage', () => {
     renderDestinations('ADMIN')
     await waitFor(() => expect(screen.getByText('No destinations configured')).toBeInTheDocument())
 
-    await userEvent.click(screen.getByRole('button', { name: /add destination/i }))
+    await user.click(screen.getByRole('button', { name: /add destination/i }))
     const dialog = screen.getByRole('dialog', { name: 'Add destination' })
 
     // Invalid submission (missing URL & restricted custom header Authorization)
-    await userEvent.type(within(dialog).getByLabelText('Destination name'), 'Billing Webhook')
-    await userEvent.type(within(dialog).getByLabelText('Destination code'), 'billing-webhook')
-    await userEvent.click(within(dialog).getByRole('button', { name: /add header/i }))
-    await userEvent.type(within(dialog).getByLabelText('Header name'), 'Authorization')
-    await userEvent.type(within(dialog).getByLabelText('Header value'), 'Bearer leak')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create destination' }))
+    await user.type(within(dialog).getByLabelText('Destination name'), 'Billing Webhook')
+    await user.type(within(dialog).getByLabelText('Destination code'), 'billing-webhook')
+    await user.click(within(dialog).getByRole('button', { name: /add header/i }))
+    await user.type(within(dialog).getByLabelText('Header name'), 'Authorization')
+    await user.type(within(dialog).getByLabelText('Header value'), 'Bearer leak')
+    await user.click(within(dialog).getByRole('button', { name: 'Create destination' }))
 
     expect(within(dialog).getByRole('alert')).toHaveTextContent('WEBHOOK destinations require an HTTPS endpoint URL.')
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Header "Authorization" is restricted')
     expect(post).not.toHaveBeenCalled()
 
     // Fix inputs & use safe metadata header
-    await userEvent.type(within(dialog).getByLabelText('Endpoint URL'), 'https://hooks.example.com/billing')
-    await userEvent.clear(within(dialog).getByLabelText('Header name'))
-    await userEvent.type(within(dialog).getByLabelText('Header name'), 'X-Tenant-Env')
-    await userEvent.clear(within(dialog).getByLabelText('Header value'))
-    await userEvent.type(within(dialog).getByLabelText('Header value'), 'staging')
+    await user.type(within(dialog).getByLabelText('Endpoint URL'), 'https://hooks.example.com/billing')
+    await user.clear(within(dialog).getByLabelText('Header name'))
+    await user.type(within(dialog).getByLabelText('Header name'), 'X-Tenant-Env')
+    await user.clear(within(dialog).getByLabelText('Header value'))
+    await user.type(within(dialog).getByLabelText('Header value'), 'staging')
 
     get.mockResolvedValue({ data: [{ ...webhookDest, secretPrefix: 'whsec_test_p' }] })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create destination' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Create destination' }))
 
     await waitFor(() => expect(post).toHaveBeenCalledWith('/destinations', {
       code: 'billing-webhook',
@@ -230,14 +235,14 @@ describe('DestinationsPage', () => {
     expect(within(secretDialog).getByTestId('one-time-signing-secret')).toHaveTextContent(secret)
 
     // Attempting to close before copying requires explicit confirmation
-    await userEvent.click(within(secretDialog).getAllByRole('button', { name: 'Close' })[1])
+    await user.click(within(secretDialog).getAllByRole('button', { name: 'Close' })[1])
     expect(within(secretDialog).getByText(/you have not clicked/i)).toBeInTheDocument()
     expect(within(secretDialog).getByRole('button', { name: 'Close without copying' })).toBeInTheDocument()
 
     // Copy secret then close cleanly
-    await userEvent.click(within(secretDialog).getByRole('button', { name: /copy secret/i }))
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(secret)
-    await userEvent.click(within(secretDialog).getByRole('button', { name: 'Done' }))
+    await user.click(within(secretDialog).getByRole('button', { name: /copy secret/i }))
+    expect(writeTextSpy).toHaveBeenCalledWith(secret)
+    await user.click(within(secretDialog).getByRole('button', { name: 'Done' }))
 
     await waitFor(() => expect(screen.queryByTestId('one-time-signing-secret')).not.toBeInTheDocument())
     expect(JSON.stringify(localStorage)).not.toContain(secret)
@@ -245,6 +250,7 @@ describe('DestinationsPage', () => {
   })
 
   it('supports editing a destination, rotating its signing secret, and testing webhook connectivity', async () => {
+    const user = userEvent.setup({ delay: null })
     get.mockResolvedValue({ data: [webhookDest] })
     put.mockResolvedValueOnce({
       data: {
@@ -287,14 +293,14 @@ describe('DestinationsPage', () => {
     await waitFor(() => expect(screen.getByText('Billing Webhook')).toBeInTheDocument())
 
     // Edit destination
-    await userEvent.click(screen.getByRole('button', { name: /^edit$/i }))
+    await user.click(screen.getByRole('button', { name: /^edit$/i }))
     const editDialog = screen.getByRole('dialog', { name: /edit billing webhook/i })
     expect(within(editDialog).getByLabelText('Destination code')).toBeDisabled()
-    await userEvent.clear(within(editDialog).getByLabelText('Destination name'))
-    await userEvent.type(within(editDialog).getByLabelText('Destination name'), 'Billing Hook Updated')
-    await userEvent.clear(within(editDialog).getByLabelText('Timeout (ms)'))
-    await userEvent.type(within(editDialog).getByLabelText('Timeout (ms)'), '3500')
-    await userEvent.click(within(editDialog).getByRole('button', { name: 'Save changes' }))
+    await user.clear(within(editDialog).getByLabelText('Destination name'))
+    await user.type(within(editDialog).getByLabelText('Destination name'), 'Billing Hook Updated')
+    await user.clear(within(editDialog).getByLabelText('Timeout (ms)'))
+    await user.type(within(editDialog).getByLabelText('Timeout (ms)'), '3500')
+    await user.click(within(editDialog).getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => expect(put).toHaveBeenCalledWith('/destinations/billing-webhook', expect.objectContaining({
       name: 'Billing Hook Updated',
@@ -302,16 +308,16 @@ describe('DestinationsPage', () => {
     })))
 
     // Test webhook
-    await userEvent.click(screen.getByRole('button', { name: /test webhook/i }))
+    await user.click(screen.getByRole('button', { name: /test webhook/i }))
     await waitFor(() => expect(screen.getByText('Reachable')).toBeInTheDocument())
     expect(screen.getByText(/HTTP 202 · 42 ms/)).toBeInTheDocument()
     expect(screen.getByText(/PULSEPIPE_TEST/)).toBeInTheDocument()
 
     // Rotate secret confirmation + one-time reveal
-    await userEvent.click(screen.getByRole('button', { name: /rotate secret/i }))
+    await user.click(screen.getByRole('button', { name: /rotate secret/i }))
     const rotateConfirm = screen.getByRole('dialog', { name: /rotate secret for/i })
     expect(within(rotateConfirm).getByText(/previous secret remains temporarily active/i)).toBeInTheDocument()
-    await userEvent.click(within(rotateConfirm).getByRole('button', { name: /rotate signing secret/i }))
+    await user.click(within(rotateConfirm).getByRole('button', { name: /rotate signing secret/i }))
 
     const revealDialog = await screen.findByRole('dialog', { name: /new signing secret/i })
     expect(within(revealDialog).getByTestId('one-time-signing-secret')).toHaveTextContent('whsec_rot456_new_secret_value')

@@ -64,6 +64,14 @@ public class DeliveryExecutor {
         return Math.max(100L, Math.min(requested, Math.min(MAX_DELIVERY_TIMEOUT_MS, maxSafeForLease)));
     }
 
+    public int getActiveCount() {
+        return executor instanceof ThreadPoolExecutor tpe ? tpe.getActiveCount() : 0;
+    }
+
+    public int getQueueSize() {
+        return executor instanceof ThreadPoolExecutor tpe ? tpe.getQueue().size() : 0;
+    }
+
     @PreDestroy
     public void shutdown() {
         executor.shutdownNow();

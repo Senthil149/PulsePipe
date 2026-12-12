@@ -9,10 +9,12 @@ import com.pulsepipe.worker.ClaimedEvent;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -42,12 +44,14 @@ import static org.awaitility.Awaitility.await;
         // Test-only 32-byte key (Base64 of "0123456789abcdef0123456789abcdef")
         "pulsepipe.webhook.master-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 })
+@AutoConfigureObservability
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class WebhookDeliveryIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired WebhookSecretCipher cipher;
     @Autowired WebhookSigner signer;
     @Autowired EventStateRepository state;
+    @Autowired MeterRegistry meterRegistry;
 
     private final List<HttpServer> servers = new ArrayList<>();
     private final List<ExecutorService> serverPools = new ArrayList<>();
@@ -411,5 +415,111 @@ class WebhookDeliveryIntegrationTest extends AbstractIntegrationTest {
         } finally {
             workerPool.start();
         }
+    }
+
+    @Test
+    @DisplayName("Webhook HTTP 2xx, 4xx, 5xx, and transport-error metrics record accurately while test pings do not")
+    void recordsWebhookHttpResponseMetricsAndExcludesTestPings() throws Exception {
+        double before2xx = httpCounter("orders-service", "2xx");
+        double before4xx = httpCounter("orders-service", "4xx");
+        double before5xx = httpCounter("orders-service", "5xx");
+        double beforeTimeout = httpCounter("orders-service", "timeout");
+        double beforeConnErr = httpCounter("orders-service", "connection_error");
+        double beforeDelivered = deliveryCounter("orders-service", "success");
+
+        AtomicInteger statusToReturn = new AtomicInteger(200);
+        AtomicInteger delayMs = new AtomicInteger(0);
+        Receiver r = startReceiver(req -> statusToReturn.get(), null, 0);
+        r.server().removeContext("/webhook");
+        r.server().createContext("/webhook", exchange ->
+                handleExchange(exchange, r.requests(), req -> statusToReturn.get(), null, delayMs.get()));
+        configureWebhook("orders-service", r.url(), 500, "whsec_metrics_http", null, null, true);
+
+        // 1. Test ping succeeds (200) but must NOT increment delivery or HTTP status metrics
+        ResponseEntity<JsonNode> ping = call(HttpMethod.POST, "/api/v1/destinations/orders-service/test", "admin", null);
+        assertThat(ping.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(ping.getBody().get("reachable").asBoolean()).isTrue();
+        assertThat(httpCounter("orders-service", "2xx")).isEqualTo(before2xx);
+        assertThat(deliveryCounter("orders-service", "success")).isEqualTo(beforeDelivered);
+
+        // 2. Real 2xx delivery increments 2xx
+        UUID okId = submit("ORDER_CREATED", order());
+        awaitStatus(okId, "PROCESSED");
+        assertThat(httpCounter("orders-service", "2xx")).isEqualTo(before2xx + 1);
+
+        // 3. Permanent 4xx increments 4xx
+        statusToReturn.set(422);
+        UUID badId = submit("ORDER_CREATED", order());
+        awaitStatus(badId, "QUARANTINED");
+        assertThat(httpCounter("orders-service", "4xx")).isEqualTo(before4xx + 1);
+
+        // 4. Transient 5xx -> retry -> 200 increments 5xx and 2xx
+        statusToReturn.set(503);
+        AtomicInteger calls = new AtomicInteger();
+        r.server().removeContext("/webhook");
+        r.server().createContext("/webhook", exchange -> {
+            int code = calls.getAndIncrement() == 0 ? 503 : 200;
+            handleExchange(exchange, r.requests(), req -> code, null, 0);
+        });
+        UUID retryId = submit("ORDER_CREATED", order());
+        awaitStatus(retryId, "PROCESSED");
+        assertThat(httpCounter("orders-service", "5xx")).isGreaterThanOrEqualTo(before5xx + 1);
+        assertThat(httpCounter("orders-service", "2xx")).isEqualTo(before2xx + 2);
+
+        // 5. Slow endpoint -> timeout metric
+        r.server().removeContext("/webhook");
+        r.server().createContext("/webhook", exchange -> {
+            int d = delayMs.getAndSet(0);
+            handleExchange(exchange, r.requests(), req -> 200, null, d);
+        });
+        delayMs.set(1400);
+        UUID timeoutId = submit("ORDER_CREATED", order());
+        awaitStatus(timeoutId, "PROCESSED");
+        assertThat(httpCounter("orders-service", "timeout")).isGreaterThanOrEqualTo(beforeTimeout + 1);
+
+        // 6. Unreachable port -> connection_error metric
+        int unusedPort;
+        try (ServerSocket ss = new ServerSocket(0)) {
+            unusedPort = ss.getLocalPort();
+        }
+        configureWebhook("orders-service", "http://127.0.0.1:" + unusedPort + "/webhook", 500,
+                "whsec_metrics_conn", null, null, true);
+        UUID connId = submit("ORDER_CREATED", order());
+        await().atMost(Duration.ofSeconds(15)).until(() -> "DEAD_LETTER".equals(status(connId)));
+        assertThat(httpCounter("orders-service", "connection_error")).isGreaterThanOrEqualTo(beforeConnErr + 1);
+
+        // 7. Health HTTP mapping for DEGRADED (missing signing secret -> 200 DEGRADED) and key mismatch (unreadable secret -> 503 DOWN) while liveness remains UP
+        jdbc.update("UPDATE destinations SET signing_secret_enc = '' WHERE code = 'orders-service'");
+        assertHealthProbe("/actuator/health", HttpStatus.OK, "DEGRADED");
+        assertHealthProbe("/actuator/health/readiness", HttpStatus.OK, "DEGRADED");
+        assertHealthProbe("/actuator/health/liveness", HttpStatus.OK, "UP");
+
+        String otherKeyEnc = new WebhookSecretCipher(
+                Base64.getEncoder().encodeToString("fedcba9876543210fedcba9876543210".getBytes(StandardCharsets.UTF_8)))
+                .encrypt("whsec_wrong_master_key");
+        jdbc.update("UPDATE destinations SET signing_secret_enc = ? WHERE code = 'orders-service'", otherKeyEnc);
+        assertHealthProbe("/actuator/health", HttpStatus.SERVICE_UNAVAILABLE, "DOWN");
+        assertHealthProbe("/actuator/health/readiness", HttpStatus.SERVICE_UNAVAILABLE, "DOWN");
+        assertHealthProbe("/actuator/health/liveness", HttpStatus.OK, "UP");
+    }
+
+    private void assertHealthProbe(String path, HttpStatus expectedHttp, String expectedStatus) {
+        ResponseEntity<JsonNode> r = rest.getForEntity(path, JsonNode.class);
+        assertThat(r.getStatusCode()).isEqualTo(expectedHttp);
+        assertThat(r.getBody().get("status").asText()).isEqualTo(expectedStatus);
+        assertThat(r.getBody().has("components")).isFalse();
+        assertThat(r.getBody().has("details")).isFalse();
+    }
+
+    private double httpCounter(String dest, String statusClass) {
+        var c = meterRegistry.find("pulsepipe.webhook.http.responses")
+                .tag("destination", dest).tag("status_class", statusClass).counter();
+        return c == null ? 0.0 : c.count();
+    }
+
+    private double deliveryCounter(String dest, String outcome) {
+        var c = meterRegistry.find("pulsepipe.deliveries")
+                .tag("destination", dest).tag("outcome", outcome).counter();
+        return c == null ? 0.0 : c.count();
     }
 }
